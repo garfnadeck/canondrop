@@ -352,7 +352,12 @@ class LightroomSyncManager(
         if (accCode in 200..299 && accBody.isNotBlank()) {
             val json = parseLightroomJson(accBody)
             val name = json.optString("full_name").ifBlank { json.optString("email", "Conta Adobe") }
-            prefs.edit().putString("user_name", name).apply()
+            val accId = json.optString("id", "").trim()
+            prefs.edit().apply {
+                putString("user_name", name)
+                if (accId.isNotBlank()) putString("account_id", accId)
+                apply()
+            }
             val status = json.optJSONObject("entitlement")?.optString("status")
             if (!status.isNullOrBlank() && status != "subscriber" && status != "trial") {
                 throw IllegalStateException("Assinatura Adobe Lightroom Cloud inativa (status: $status).")
@@ -527,10 +532,12 @@ class LightroomSyncManager(
         val token = validAccessToken()
         val apiKey = settings.current.effectiveAdobeClientId
         var cid = prefs.getString("catalog_id", null)
-        if (cid.isNullOrBlank()) {
+        var accId = prefs.getString("account_id", null)
+        if (cid.isNullOrBlank() || accId.isNullOrBlank()) {
             verifyAccountAndCatalog()
             cid = prefs.getString("catalog_id", null)
                 ?: throw IllegalStateException("Catálogo Lightroom indisponível.")
+            accId = prefs.getString("account_id", null)
         }
 
         // Lightroom asset IDs are 32-char lowercase hex UUIDs (no hyphens)
@@ -541,18 +548,21 @@ class LightroomSyncManager(
         }.format(Date())
 
         // Step 1: Create Asset metadata placeholder
+        val importSource = JSONObject().apply {
+            put("fileName", filename)
+            put("importedOnDevice", "CanonDrop Android")
+            put("importTimestamp", isoNow)
+            if (!accId.isNullOrBlank()) {
+                put("importedBy", accId)
+            }
+        }
         val metaPayload = JSONObject().apply {
             put("subtype", subtype)
             put("payload", JSONObject().apply {
                 put("captureDate", "0000-00-00T00:00:00")
                 put("userCreated", isoNow)
                 put("userUpdated", isoNow)
-                put("importSource", JSONObject().apply {
-                    put("fileName", filename)
-                    put("fileSize", byteCount)
-                    put("importedOnDevice", "CanonDrop Android")
-                    put("importedBy", "CanonDrop")
-                })
+                put("importSource", importSource)
             })
         }
 
@@ -731,15 +741,18 @@ class LightroomSyncManager(
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    val rawStatus = o.optString("status", "pending")
+                    val rawError = o.optString("lastError").ifBlank { null }
+                    val shouldAutoRetry = rawStatus == "uploading" || (rawStatus == "failed" && rawError?.contains("importedBy") == true)
                     add(
                         LightroomQueueEntry(
                             id = o.optString("id", UUID.randomUUID().toString()),
                             localFilename = o.getString("localFilename"),
                             originalFilename = o.getString("originalFilename"),
                             byteCount = o.optLong("byteCount", 0L),
-                            status = o.optString("status", "pending").let { if (it == "uploading") "pending" else it },
-                            lastError = o.optString("lastError").ifBlank { null },
-                            retryCount = o.optInt("retryCount", 0)
+                            status = if (shouldAutoRetry) "pending" else rawStatus,
+                            lastError = if (shouldAutoRetry) null else rawError,
+                            retryCount = if (shouldAutoRetry) 0 else o.optInt("retryCount", 0)
                         )
                     )
                 }

@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.5",
+          "buildVersion": "11",
+          "date": "2026-12-07T20:44:00-03:00",
+          "localizedDescription": "• Correção do upload Adobe Lightroom Cloud API v2 (HTTP 400 Payload Validation Error em importSource.importedBy) — agora usa o accountId oficial da conta Adobe\n• Correção do serviceId na criação automática de álbuns no Lightroom Cloud\n• Exibição de eventuais erros da fila direto na aba Ajustes → Lightroom + reenvio automático",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.5/CanonDrop-v1.2.5-iOS.ipa",
+          "size": 2372365,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.4",
           "buildVersion": "10",
           "date": "2026-12-07T20:15:00-03:00",

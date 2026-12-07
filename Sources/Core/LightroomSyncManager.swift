@@ -57,7 +57,10 @@ final class LightroomSyncManager: NSObject {
     private let kcRefreshToken = "adobe_lr_refresh_token"
     private let kcTokenExpiry = "adobe_lr_token_expiry"
     private let kcUserName = "adobe_lr_user_name"
+    private let kcAccountId = "adobe_lr_account_id"
     private let kcCatalogId = "adobe_lr_catalog_id"
+
+    private var accountId: String?
 
     private let queueDirectory: URL
     private let manifestURL: URL
@@ -86,6 +89,7 @@ final class LightroomSyncManager: NSObject {
         let refresh = KeychainStore.load(forKey: kcRefreshToken)
         self.isSignedIn = !(access ?? "").isEmpty || !(refresh ?? "").isEmpty
         self.connectedAccountName = KeychainStore.load(forKey: kcUserName)
+        self.accountId = KeychainStore.load(forKey: kcAccountId)
         self.catalogId = KeychainStore.load(forKey: kcCatalogId)
     }
 
@@ -178,9 +182,11 @@ final class LightroomSyncManager: NSObject {
         KeychainStore.delete(forKey: kcRefreshToken)
         KeychainStore.delete(forKey: kcTokenExpiry)
         KeychainStore.delete(forKey: kcUserName)
+        KeychainStore.delete(forKey: kcAccountId)
         KeychainStore.delete(forKey: kcCatalogId)
         isSignedIn = false
         connectedAccountName = nil
+        accountId = nil
         catalogId = nil
         cachedAlbumId = nil
         cachedAlbumName = nil
@@ -299,6 +305,10 @@ final class LightroomSyncManager: NSObject {
             let name = (json["full_name"] as? String) ?? (json["email"] as? String) ?? "Conta Adobe"
             self.connectedAccountName = name
             KeychainStore.save(name, forKey: kcUserName)
+            if let accId = json["id"] as? String, !accId.isEmpty {
+                self.accountId = accId
+                KeychainStore.save(accId, forKey: kcAccountId)
+            }
             if let ent = json["entitlement"] as? [String: Any],
                let status = ent["status"] as? String,
                status != "subscriber" && status != "trial" {
@@ -463,7 +473,7 @@ final class LightroomSyncManager: NSObject {
     private func uploadAssetToLightroom(fileURL: URL, originalFilename: String) async throws {
         let token = try await validAccessToken()
         let apiKey = settings.effectiveAdobeClientID
-        if catalogId == nil {
+        if catalogId == nil || accountId == nil {
             try await verifyAccountAndCatalog()
         }
         guard let cid = catalogId else {
@@ -483,18 +493,21 @@ final class LightroomSyncManager: NSObject {
         metaReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         metaReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         metaReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var importSource: [String: Any] = [
+            "fileName": originalFilename,
+            "importedOnDevice": "CanonDrop iOS",
+            "importTimestamp": nowIso
+        ]
+        if let accId = accountId, !accId.isEmpty {
+            importSource["importedBy"] = accId
+        }
         let metaBody: [String: Any] = [
             "subtype": isVideo ? "video" : "image",
             "payload": [
                 "captureDate": captureDate,
                 "userCreated": nowIso,
                 "userUpdated": nowIso,
-                "importSource": [
-                    "fileName": originalFilename,
-                    "importedOnDevice": "CanonDrop iOS",
-                    "importedBy": "CanonDrop",
-                    "importTimestamp": nowIso
-                ]
+                "importSource": importSource
             ]
         ]
         metaReq.httpBody = try JSONSerialization.data(withJSONObject: metaBody)
@@ -578,15 +591,21 @@ final class LightroomSyncManager: NSObject {
         createReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         createReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let nowIso = ISO8601DateFormatter().string(from: Date())
-        createReq.httpBody = try JSONSerialization.data(withJSONObject: [
+        let createBody: [String: Any] = [
             "subtype": "collection",
+            "serviceId": apiKey,
             "payload": [
                 "name": name,
                 "userCreated": nowIso,
                 "userUpdated": nowIso
             ]
-        ])
-        _ = try await URLSession.shared.data(for: createReq)
+        ]
+        createReq.httpBody = try JSONSerialization.data(withJSONObject: createBody)
+        let (cData, cResp) = try await URLSession.shared.data(for: createReq)
+        if let code = (cResp as? HTTPURLResponse)?.statusCode, !(200...299).contains(code) {
+            let body = String(data: cData, encoding: .utf8) ?? ""
+            onLog?("Lightroom aviso ao criar álbum '\(name)' HTTP \(code): \(body.prefix(120))")
+        }
         cachedAlbumId = newAlbumId
         cachedAlbumName = name
         return newAlbumId
@@ -595,7 +614,15 @@ final class LightroomSyncManager: NSObject {
     private func loadManifest() {
         guard let data = try? Data(contentsOf: manifestURL),
               let decoded = try? JSONDecoder().decode([LightroomQueueEntry].self, from: data) else { return }
-        entries = decoded.map { var e = $0; if e.status == "uploading" { e.status = "pending" }; return e }
+        entries = decoded.map {
+            var e = $0
+            if e.status == "uploading" || (e.status == "failed" && (e.lastError?.contains("importedBy") == true)) {
+                e.status = "pending"
+                e.retryCount = 0
+                e.lastError = nil
+            }
+            return e
+        }
     }
 
     private func saveManifest() {

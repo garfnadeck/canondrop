@@ -572,6 +572,12 @@ struct SettingsView: View {
                 }
 
                 if lr.isSignedIn {
+                    if let failedErr = lr.entries.first(where: { $0.lastError != nil })?.lastError {
+                        Text(failedErr)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+
                     if lr.pendingCount > 0 {
                         Button {
                             lr.retryFailedAndProcess(forceNetwork: true)

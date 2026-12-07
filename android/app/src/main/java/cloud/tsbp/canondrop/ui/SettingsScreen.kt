@@ -796,6 +796,11 @@ fun SettingsScreen(repository: TransferRepository) {
                             }
                         }
 
+                        val lrQueueError = lrState.entries.firstOrNull { !it.lastError.isNullOrBlank() }?.lastError
+                        if (lrQueueError != null) {
+                            Text(lrQueueError, color = StatusOrange, fontSize = 11.sp)
+                        }
+
                         if (lrState.isUploading && lrState.activeFilename != null) {
                             Text("Subindo ${lrState.activeFilename} (${(lrState.activeProgress * 100).toInt()}%)", fontSize = 12.sp)
                             LinearProgressIndicator(
