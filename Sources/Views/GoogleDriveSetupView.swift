@@ -150,7 +150,7 @@ struct GoogleDriveSetupView: View {
                             .font(.caption2.weight(.semibold))
                         }
                         .padding(8)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .background(manager.settings.appTheme.surfaceAlt, in: RoundedRectangle(cornerRadius: 8))
                         Text("5. Copie o Client ID gerado (.apps.googleusercontent.com), cole acima e toque em Conectar Conta Google.")
                     }
                     .font(.caption)

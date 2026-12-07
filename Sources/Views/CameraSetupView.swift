@@ -108,7 +108,7 @@ struct CameraSetupView: View {
                 models: "EOS R1 • EOS R5 Mark II • EOS R6 Mark II • EOS R3 • EOS R7 • EOS R8 • EOS R10 • EOS R50 • EOS R50 V • PowerShot V1"
             )
 
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(theme.border)
 
             compatibilityRow(
                 badge: "CCAPI via USB",
@@ -117,7 +117,7 @@ struct CameraSetupView: View {
                 models: "EOS R5 • EOS R6 • EOS RP • EOS 1D X Mark III • EOS 90D • EOS M6 Mark II • PowerShot G7 X Mark III • G5 X Mark II • SX70 HS"
             )
 
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(theme.border)
 
             compatibilityRow(
                 badge: "FTP Universal",

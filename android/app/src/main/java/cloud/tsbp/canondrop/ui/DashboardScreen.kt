@@ -225,7 +225,7 @@ private fun ServerStatusCard(repository: TransferRepository, uiState: cloud.tsbp
                                 .clip(CircleShape)
                                 .background(statusColor)
                         )
-                        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White)
+                        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Text(subtitle, fontSize = 12.sp, color = Color(0xFFA0A0AB))
                 }

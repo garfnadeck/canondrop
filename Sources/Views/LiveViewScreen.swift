@@ -22,6 +22,8 @@ struct LiveViewScreen: View {
     @State private var revealStreamKey = false
     @FocusState private var focusedField: Bool
 
+    private var theme: AppTheme { manager.settings.appTheme }
+
     var body: some View {
         let ccapi = manager.ccapi
 
@@ -33,7 +35,8 @@ struct LiveViewScreen: View {
                     disconnectedSetupBody(ccapi: ccapi)
                 }
             }
-            .background(Color(red: 0.04, green: 0.04, blue: 0.05))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.background)
             .navigationTitle(ccapi.isConnected ? "Live View" : "Live View (CCAPI)")
             .navigationBarTitleDisplayMode(ccapi.isConnected ? .inline : .large)
             .toolbar {
@@ -106,7 +109,8 @@ struct LiveViewScreen: View {
                     .disabled(ccapi.isScanning || ccapi.isConnecting)
                 }
                 .padding(16)
-                .background(Color(red: 0.10, green: 0.10, blue: 0.12), in: RoundedRectangle(cornerRadius: 18))
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.border, lineWidth: 1))
 
                 // Manual Connection Card
                 VStack(alignment: .leading, spacing: 12) {
@@ -135,7 +139,7 @@ struct LiveViewScreen: View {
                                 }
                             }
                             .padding(10)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10))
                             .font(.subheadline.monospaced())
 
                         TextField("443", text: $portText)
@@ -144,7 +148,7 @@ struct LiveViewScreen: View {
                             .frame(width: 72)
                             .multilineTextAlignment(.center)
                             .padding(10)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10))
                             .font(.subheadline.monospaced())
                     }
 
@@ -171,12 +175,12 @@ struct LiveViewScreen: View {
                                 .submitLabel(.next)
                                 .focused($focusedField)
                                 .padding(8)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                                .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 8))
                             SecureField("Senha", text: $settings.ccapiPassword)
                                 .submitLabel(.done)
                                 .focused($focusedField)
                                 .padding(8)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                                .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .padding(.top, 6)
                     }
@@ -233,7 +237,8 @@ struct LiveViewScreen: View {
                     .disabled(settings.ccapiCameraIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ccapi.isConnecting)
                 }
                 .padding(16)
-                .background(Color(red: 0.10, green: 0.10, blue: 0.12), in: RoundedRectangle(cornerRadius: 18))
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.border, lineWidth: 1))
 
                 // Quick Setup Guide for Canon CCAPI
                 VStack(alignment: .leading, spacing: 10) {
@@ -252,7 +257,8 @@ struct LiveViewScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(Color(red: 0.10, green: 0.10, blue: 0.12), in: RoundedRectangle(cornerRadius: 18))
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.border, lineWidth: 1))
             }
             .padding()
         }
@@ -311,7 +317,7 @@ struct LiveViewScreen: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+            .background(theme.surface)
 
             // Main Live View Canvas with Touch AF
             GeometryReader { geo in
@@ -470,9 +476,9 @@ struct LiveViewScreen: View {
                     showGrid.toggle()
                 } label: {
                     Image(systemName: showGrid ? "grid" : "grid.circle")
-                        .foregroundStyle(showGrid ? Color("AccentColor") : .secondary)
+                        .foregroundStyle(showGrid ? theme.accent : theme.secondaryText)
                         .padding(8)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .background(theme.surfaceAlt, in: Circle())
                 }
                 .buttonStyle(.plain)
 
@@ -481,15 +487,15 @@ struct LiveViewScreen: View {
                     Task { await ccapi.updateLiveViewOptions() }
                 } label: {
                     Image(systemName: ccapi.cameraDisplayOn ? "display" : "display.trianglebadge.exclamationmark")
-                        .foregroundStyle(ccapi.cameraDisplayOn ? .white : .orange)
+                        .foregroundStyle(ccapi.cameraDisplayOn ? theme.primaryText : .orange)
                         .padding(8)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .background(theme.surfaceAlt, in: Circle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(Color(red: 0.08, green: 0.08, blue: 0.10))
+            .background(theme.surface)
 
             // Expandable Exposure Strip (Tv / Av / ISO / EV)
             if let selected = selectedControl {
@@ -505,7 +511,7 @@ struct LiveViewScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)
-            .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+            .background(theme.surface)
 
             // Bottom Shutter Deck
             HStack {
@@ -537,10 +543,10 @@ struct LiveViewScreen: View {
                 } label: {
                     ZStack {
                         Circle()
-                            .stroke(Color.white, lineWidth: 4)
+                            .stroke(theme.primaryText, lineWidth: 4)
                             .frame(width: 68, height: 68)
                         Circle()
-                            .fill(ccapi.isCapturing ? Color.gray : Color("AccentColor"))
+                            .fill(ccapi.isCapturing ? Color.gray : theme.accent)
                             .frame(width: 54, height: 54)
                         if ccapi.isCapturing {
                             ProgressView()
@@ -567,14 +573,14 @@ struct LiveViewScreen: View {
                         Text(ccapi.isLiveViewActive ? "Pausar" : "Retomar")
                             .font(.caption2)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.primaryText)
                     .frame(width: 76)
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
-            .background(Color(red: 0.09, green: 0.09, blue: 0.11))
+            .background(theme.surface)
         }
     }
 
@@ -589,22 +595,22 @@ struct LiveViewScreen: View {
             VStack(spacing: 2) {
                 Text(title)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                    .foregroundStyle(isSelected ? theme.accent : theme.secondaryText)
                 Text(value)
                     .font(.caption.monospacedDigit().weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background(
-                isSelected ? Color("AccentColor").opacity(0.22) : Color.white.opacity(0.06),
+                isSelected ? theme.accent.opacity(0.22) : theme.surfaceAlt,
                 in: RoundedRectangle(cornerRadius: 10)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isSelected ? Color("AccentColor") : Color.clear, lineWidth: 1)
+                    .strokeBorder(isSelected ? theme.accent : theme.border, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -633,10 +639,10 @@ struct LiveViewScreen: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(
-                                active ? Color("AccentColor") : Color.white.opacity(0.09),
+                                active ? theme.accent : theme.surfaceAlt,
                                 in: Capsule()
                             )
-                            .foregroundStyle(.white)
+                            .foregroundStyle(active ? Color.white : theme.primaryText)
                     }
                     .buttonStyle(.plain)
                 }
@@ -644,7 +650,7 @@ struct LiveViewScreen: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(Color(red: 0.06, green: 0.06, blue: 0.08))
+        .background(theme.background)
     }
 
     private func applyPort() {

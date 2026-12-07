@@ -63,7 +63,8 @@ struct GalleryView: View {
                     }
                 }
             }
-            .background(Color(red: 0.05, green: 0.05, blue: 0.06))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(manager.settings.appTheme.background)
             .navigationTitle("Recebidas (\(manager.transferredItems.count))")
             .toolbar {
                 let rawURLs = manager.shareableLocalRAWURLs()
@@ -96,9 +97,11 @@ struct GalleryView: View {
 
 private struct MediaDetailSheet: View {
     let item: TransferredMediaItem
+    @Environment(TransferManager.self) private var manager
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let theme = manager.settings.appTheme
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
@@ -123,7 +126,8 @@ private struct MediaDetailSheet: View {
                         }
                     }
                     .padding(16)
-                    .background(Color(red: 0.11, green: 0.11, blue: 0.13), in: RoundedRectangle(cornerRadius: 16))
+                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.border, lineWidth: 1))
 
                     if let fileURL = item.savedFileURL {
                         ShareLink(item: fileURL) {
@@ -135,7 +139,7 @@ private struct MediaDetailSheet: View {
                 }
                 .padding()
             }
-            .background(Color(red: 0.05, green: 0.05, blue: 0.06))
+            .background(theme.background)
             .navigationTitle(item.filename)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

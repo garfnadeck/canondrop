@@ -53,6 +53,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -96,6 +97,7 @@ import cloud.tsbp.canondrop.ui.theme.StatusGreen
 import cloud.tsbp.canondrop.ui.theme.StatusOrange
 import cloud.tsbp.canondrop.ui.theme.StudioBorder
 import cloud.tsbp.canondrop.ui.theme.StudioCard
+import cloud.tsbp.canondrop.ui.theme.StudioCardElevated
 import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -703,7 +705,7 @@ private fun LiveViewControlDeck(
                 val active = opt == prop.value
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (active) CanonRed else Color.White.copy(alpha = 0.08f),
+                    color = if (active) CanonRed else StudioCardElevated,
                     modifier = Modifier.clickable { repository.ccapi.updateSetting(selectedControl.suffix, opt) }
                 ) {
                     Text(
@@ -744,7 +746,7 @@ private fun LiveViewControlDeck(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .border(4.dp, Color.White, CircleShape)
+                .border(4.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                 .padding(6.dp)
                 .clip(CircleShape)
                 .background(if (ccapiState.isCapturing) Color.Gray else CanonRed)
@@ -765,7 +767,7 @@ private fun LiveViewControlDeck(
             Icon(
                 if (ccapiState.isLiveViewActive) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = "Pausar/Retomar",
-                tint = Color.White,
+                tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(26.dp)
             )
             Text(if (ccapiState.isLiveViewActive) "Pausar" else "Retomar", fontSize = 10.sp, color = Color(0xFFA0A0AB))
@@ -785,7 +787,7 @@ private fun ExposureTile(
     Surface(
         modifier = modifier.clickable(enabled = enabled) { onClick() },
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) CanonRed.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+        color = if (selected) CanonRed.copy(alpha = 0.22f) else StudioCardElevated,
         border = BorderStroke(1.dp, if (selected) CanonRed else Color.Transparent)
     ) {
         Column(

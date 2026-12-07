@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.1.2",
+          "buildVersion": "4",
+          "date": "2026-12-07T17:12:00-03:00",
+          "localizedDescription": "• Correção do tema claro Daylight Field (Sol) nas telas Live View, Recebidas, Detalhes da Foto e barras de navegação do iOS e Android\n• Removido travamento de modo escuro fixo no Info.plist do iOS",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.1.2/CanonDrop-v1.1.2-iOS.ipa",
+          "size": 2234838,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.1.1",
           "buildVersion": "3",
           "date": "2026-12-07T16:46:00-03:00",
