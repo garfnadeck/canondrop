@@ -157,7 +157,8 @@ final class GoogleDriveSyncManager: NSObject {
 
     func signIn() {
         authError = nil
-        let clientID = settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawClientID = settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientID = rawClientID.isEmpty ? AppSettings.defaultGoogleClientID : rawClientID
         guard let callbackScheme = Self.reversedScheme(from: clientID) else {
             authError = "Client ID inválido. Ele deve terminar com .apps.googleusercontent.com"
             return
@@ -296,7 +297,8 @@ final class GoogleDriveSyncManager: NSObject {
             throw NSError(domain: "CanonDrop.Drive", code: 401, userInfo: [NSLocalizedDescriptionKey: "Conta Google não conectada."])
         }
 
-        let clientID = settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawClientID = settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientID = rawClientID.isEmpty ? AppSettings.defaultGoogleClientID : rawClientID
         var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")

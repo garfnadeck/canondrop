@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.tsbp.canondrop.core.FtpServer
 import cloud.tsbp.canondrop.core.OtaUpdateManager
 import cloud.tsbp.canondrop.core.TransferRepository
+import cloud.tsbp.canondrop.data.AppSettings
 import cloud.tsbp.canondrop.data.AppTheme
 import cloud.tsbp.canondrop.data.DriveNetworkPolicy
 import cloud.tsbp.canondrop.data.RawDestination
@@ -123,6 +124,7 @@ fun SettingsScreen(repository: TransferRepository) {
     var lrAlbumText by remember { mutableStateOf(s.lightroomAlbumName) }
     var showLogs by remember { mutableStateOf(false) }
     var showDriveFaq by remember { mutableStateOf(false) }
+    var showAdvancedDriveClientId by remember { mutableStateOf(false) }
     var showLrFaq by remember { mutableStateOf(false) }
 
     val sha1 = remember { repository.driveSync.getAppSigningSha1() }
@@ -493,66 +495,6 @@ fun SettingsScreen(repository: TransferRepository) {
                             }
                         }
 
-                        OutlinedTextField(
-                            value = driveClientIdText,
-                            onValueChange = {
-                                driveClientIdText = it
-                                repository.driveSync.resetAuthState()
-                                repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
-                            },
-                            label = { Text("Google OAuth Android Client ID (.apps.googleusercontent.com)") },
-                            singleLine = true,
-                            trailingIcon = {
-                                if (driveClientIdText.isNotEmpty()) {
-                                    IconButton(onClick = {
-                                        driveClientIdText = ""
-                                        repository.driveSync.resetAuthState()
-                                        repository.settings.update { st -> st.copy(googleClientId = "") }
-                                    }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Client ID")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(StudioCardElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Para criar o Client ID Android no Google Cloud Console (mesmo projeto):", fontSize = 11.sp, color = palette.textSecondary)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Pacote: cloud.tsbp.canondrop", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                                Text(
-                                    "Copiar",
-                                    fontSize = 11.sp,
-                                    color = CanonRed,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable {
-                                        clipboard.setText(AnnotatedString("cloud.tsbp.canondrop"))
-                                        Toast.makeText(context, "Pacote copiado", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("SHA-1: $sha1", fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                                Text(
-                                    "Copiar",
-                                    fontSize = 11.sp,
-                                    color = CanonRed,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable {
-                                        clipboard.setText(AnnotatedString(sha1))
-                                        Toast.makeText(context, "SHA-1 copiado", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                            }
-                        }
-
                         if (driveState.authError != null) {
                             Text(driveState.authError!!, color = StatusOrange, fontSize = 12.sp)
                         }
@@ -560,10 +502,12 @@ fun SettingsScreen(repository: TransferRepository) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    repository.settings.update { st -> st.copy(googleClientId = driveClientIdText.trim()) }
+                                    val effectiveId = driveClientIdText.trim().ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }
+                                    driveClientIdText = effectiveId
+                                    repository.settings.update { st -> st.copy(googleClientId = effectiveId) }
                                     repository.driveSync.startSignIn(context)
                                 },
-                                enabled = driveClientIdText.trim().isNotBlank() && !driveState.isAuthenticating,
+                                enabled = !driveState.isAuthenticating,
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -582,6 +526,104 @@ fun SettingsScreen(repository: TransferRepository) {
                             } else if (driveState.isSignedIn) {
                                 OutlinedButton(onClick = { repository.driveSync.signOut() }) {
                                     Text("Sair")
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAdvancedDriveClientId = !showAdvancedDriveClientId }
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (showAdvancedDriveClientId) "Ocultar opções avançadas (Client ID)"
+                                else "Avançado: usar Client ID personalizado (já vem pronto)",
+                                fontSize = 11.sp,
+                                color = palette.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (showAdvancedDriveClientId) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        if (showAdvancedDriveClientId) {
+                            OutlinedTextField(
+                                value = driveClientIdText,
+                                onValueChange = {
+                                    driveClientIdText = it
+                                    repository.driveSync.resetAuthState()
+                                    repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
+                                },
+                                label = { Text("Google OAuth Android Client ID (.apps.googleusercontent.com)") },
+                                singleLine = true,
+                                trailingIcon = {
+                                    if (driveClientIdText.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            driveClientIdText = ""
+                                            repository.driveSync.resetAuthState()
+                                            repository.settings.update { st -> st.copy(googleClientId = "") }
+                                        }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Limpar Client ID")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (driveClientIdText.trim() != AppSettings.DEFAULT_GOOGLE_CLIENT_ID) {
+                                OutlinedButton(
+                                    onClick = {
+                                        driveClientIdText = AppSettings.DEFAULT_GOOGLE_CLIENT_ID
+                                        repository.driveSync.resetAuthState()
+                                        repository.settings.update { st -> st.copy(googleClientId = AppSettings.DEFAULT_GOOGLE_CLIENT_ID) }
+                                        Toast.makeText(context, "Client ID oficial restaurado!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Restaurar Client ID oficial do CanonDrop")
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioCardElevated)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Dados do app para projeto próprio no Google Cloud:", fontSize = 11.sp, color = palette.textSecondary)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Pacote: cloud.tsbp.canondrop", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "Copiar",
+                                        fontSize = 11.sp,
+                                        color = CanonRed,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            clipboard.setText(AnnotatedString("cloud.tsbp.canondrop"))
+                                            Toast.makeText(context, "Pacote copiado", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("SHA-1: $sha1", fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "Copiar",
+                                        fontSize = 11.sp,
+                                        color = CanonRed,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            clipboard.setText(AnnotatedString(sha1))
+                                            Toast.makeText(context, "SHA-1 copiado", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
                                 }
                             }
                         }

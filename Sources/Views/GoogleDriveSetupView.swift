@@ -3,6 +3,7 @@ import SwiftUI
 struct GoogleDriveSetupView: View {
     @Environment(TransferManager.self) private var manager
     @State private var showGuide = false
+    @State private var showAdvancedClientID = false
     @State private var copiedBundleID = false
 
     var body: some View {
@@ -97,16 +98,6 @@ struct GoogleDriveSetupView: View {
             }
 
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Google OAuth iOS Client ID")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField("123456789-abc....apps.googleusercontent.com", text: $settings.googleClientID)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.caption.monospaced())
-                }
-
                 if let authError = drive.authError {
                     Text(authError)
                         .font(.caption)
@@ -114,6 +105,9 @@ struct GoogleDriveSetupView: View {
                 }
 
                 Button {
+                    if settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        settings.googleClientID = AppSettings.defaultGoogleClientID
+                    }
                     drive.signIn()
                 } label: {
                     HStack {
@@ -127,9 +121,29 @@ struct GoogleDriveSetupView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .disabled(settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || drive.isAuthenticating)
+                .buttonStyle(.borderedProminent)
+                .disabled(drive.isAuthenticating)
 
-                DisclosureGroup("Como criar o iOS Client ID (grátis, 2 min)", isExpanded: $showGuide) {
+                DisclosureGroup("Avançado: Client ID personalizado", isExpanded: $showAdvancedClientID) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("O CanonDrop já vem pronto com o Client ID oficial embutido. Só altere se quiser usar seu próprio projeto Google Cloud.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        TextField("123456789-abc....apps.googleusercontent.com", text: $settings.googleClientID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+                        if settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines) != AppSettings.defaultGoogleClientID {
+                            Button("Restaurar Client ID oficial") {
+                                settings.googleClientID = AppSettings.defaultGoogleClientID
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                DisclosureGroup("Como usar projeto próprio no Google Cloud (opcional)", isExpanded: $showGuide) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("1. Acesse console.cloud.google.com e crie um projeto (ex.: CanonDrop).")
                         Text("2. Em APIs e Serviços → Biblioteca, ative a \"Google Drive API\".")

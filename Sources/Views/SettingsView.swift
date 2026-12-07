@@ -392,10 +392,38 @@ struct SettingsView: View {
                     }
                 }
 
+                if !drive.isSignedIn {
+                    Button {
+                        if settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            settings.googleClientID = AppSettings.defaultGoogleClientID
+                        }
+                        drive.signIn()
+                    } label: {
+                        HStack {
+                            if drive.isAuthenticating {
+                                ProgressView().tint(.white)
+                                Text("Conectando ao Google...")
+                            } else {
+                                Image(systemName: "person.badge.key.fill")
+                                Text("Conectar Conta Google")
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(drive.isAuthenticating)
+
+                    if let authError = drive.authError {
+                        Text(authError)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
                 NavigationLink {
                     GoogleDriveSetupView()
                 } label: {
-                    Label(drive.isSignedIn ? "Conta Google e Histórico Completo" : "Conectar Conta Google Drive", systemImage: "person.crop.circle.badge.checkmark")
+                    Label(drive.isSignedIn ? "Conta Google e Histórico Completo" : "Opções Avançadas da Conta Google", systemImage: "person.crop.circle.badge.checkmark")
                 }
             } header: {
                 Text("Google Drive Sync")

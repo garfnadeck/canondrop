@@ -171,7 +171,7 @@ class GoogleDriveSyncManager(
     }
 
     fun startSignIn(activityContext: Context) {
-        val clientId = settings.current.googleClientId.trim()
+        val clientId = settings.current.googleClientId.trim().ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }.ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }
         if (!clientId.endsWith(".apps.googleusercontent.com")) {
             _state.update { it.copy(authError = "Client ID inválido. Deve terminar com .apps.googleusercontent.com") }
             return
@@ -224,7 +224,7 @@ class GoogleDriveSyncManager(
     }
 
     private suspend fun exchangeCode(code: String, verifier: String) {
-        val clientId = settings.current.googleClientId.trim()
+        val clientId = settings.current.googleClientId.trim().ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }.ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }
         val body = formEncode(
             mapOf(
                 "client_id" to clientId,
@@ -299,7 +299,7 @@ class GoogleDriveSyncManager(
         }
         val refresh = prefs.getString("refresh_token", null)
             ?: throw IllegalStateException("Conta Google não conectada.")
-        val clientId = settings.current.googleClientId.trim()
+        val clientId = settings.current.googleClientId.trim().ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }
         val body = formEncode(
             mapOf(
                 "client_id" to clientId,

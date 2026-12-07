@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.1",
+          "buildVersion": "7",
+          "date": "2026-12-07T19:36:00-03:00",
+          "localizedDescription": "• Google OAuth Client IDs oficiais (iOS e Android) embutidos direto no app — login do Google Drive com 1 toque sem precisar digitar nada!\n• Opção avançada recolhida caso deseje usar um projeto próprio no Google Cloud",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.1/CanonDrop-v1.2.1-iOS.ipa",
+          "size": 2362218,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.0",
           "buildVersion": "6",
           "date": "2026-12-07T18:45:00-03:00",

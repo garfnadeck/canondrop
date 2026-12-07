@@ -53,7 +53,7 @@ data class SettingsState(
     val acceptVideo: Boolean = true,
     val autoOpenTetherPreview: Boolean = true,
     val keepScreenOnWhenOpen: Boolean = false,
-    val googleClientId: String = "",
+    val googleClientId: String = AppSettings.DEFAULT_GOOGLE_CLIENT_ID,
     val googleDriveFolderName: String = "CanonDrop",
     val googleDriveOrganizeByDate: Boolean = false,
     val googleDriveSyncAllFormats: Boolean = false,
@@ -88,6 +88,10 @@ data class SettingsState(
 }
 
 class AppSettings(context: Context) {
+    companion object {
+        const val DEFAULT_GOOGLE_CLIENT_ID = "15263514791-igkomf8vcs485sntsa1o07t3ap6k4pg0.apps.googleusercontent.com"
+    }
+
     private val prefs: SharedPreferences =
         context.getSharedPreferences("canondrop_prefs", Context.MODE_PRIVATE)
 
@@ -113,7 +117,8 @@ class AppSettings(context: Context) {
             acceptVideo = prefs.getBoolean("acceptVideo", true),
             autoOpenTetherPreview = prefs.getBoolean("autoOpenTetherPreview", true),
             keepScreenOnWhenOpen = prefs.getBoolean("keepScreenOnWhenOpen", false),
-            googleClientId = prefs.getString("googleClientId", "") ?: "",
+            googleClientId = prefs.getString("googleClientId", null)?.trim().takeUnless { it.isNullOrEmpty() }
+                ?: DEFAULT_GOOGLE_CLIENT_ID,
             googleDriveFolderName = prefs.getString("googleDriveFolderName", "CanonDrop") ?: "CanonDrop",
             googleDriveOrganizeByDate = prefs.getBoolean("googleDriveOrganizeByDate", false),
             googleDriveSyncAllFormats = prefs.getBoolean("googleDriveSyncAllFormats", false),

@@ -226,6 +226,8 @@ final class AppSettings {
     }
 
     // Google Drive Direct Sync Settings
+    static let defaultGoogleClientID = "15263514791-ecl6b5j3lqdp9f2fp7bnv4ei17l8molt.apps.googleusercontent.com"
+
     var googleClientID: String {
         didSet { defaults.set(googleClientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "googleClientID") }
     }
@@ -337,7 +339,8 @@ final class AppSettings {
         self.notificationStyle = NotificationStyle(rawValue: defaults.string(forKey: "notificationStyle") ?? "") ?? .singlePassiveSummary
         self.keepScreenAwakeWhenOpen = defaults.object(forKey: "keepScreenAwakeWhenOpen") as? Bool ?? false
 
-        self.googleClientID = defaults.string(forKey: "googleClientID") ?? ""
+        let savedGoogleClientID = (defaults.string(forKey: "googleClientID") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.googleClientID = savedGoogleClientID.isEmpty ? Self.defaultGoogleClientID : savedGoogleClientID
         self.googleDriveFolderName = defaults.string(forKey: "googleDriveFolderName") ?? "CanonDrop"
         self.googleDriveOrganizeByDate = defaults.object(forKey: "googleDriveOrganizeByDate") as? Bool ?? true
         self.googleDriveSyncAllFormats = defaults.object(forKey: "googleDriveSyncAllFormats") as? Bool ?? false
