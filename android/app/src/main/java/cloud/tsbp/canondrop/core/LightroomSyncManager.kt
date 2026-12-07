@@ -6,6 +6,7 @@ import android.util.Base64
 import androidx.browser.customtabs.CustomTabsIntent
 import cloud.tsbp.canondrop.data.AppSettings
 import cloud.tsbp.canondrop.data.DriveNetworkPolicy
+import cloud.tsbp.canondrop.data.OAuthConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,7 +77,7 @@ class LightroomSyncManager(
     private val queueDir = File(context.filesDir, "LightroomQueue").apply { mkdirs() }
     private val manifestFile = File(queueDir, "manifest.json")
 
-    private val redirectUri = "https://garfnadeck.github.io/canondrop/lightroom-callback.html"
+    private val redirectUri: String get() = OAuthConfig.builtInAdobeRedirectUri
 
     private val _state = MutableStateFlow(LightroomSyncState())
     val state: StateFlow<LightroomSyncState> = _state.asStateFlow()

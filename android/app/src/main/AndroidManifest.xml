@@ -36,12 +36,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Google OAuth2 PKCE redirect callback (matches both single-slash :/oauth2redirect and ://oauth2redirect) -->
+            <!-- Google OAuth2 PKCE & custom callback -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="cloud.tsbp.canondrop" />
+            </intent-filter>
+            <!-- Adobe Lightroom Native Mobile OAuth callback (scheme injected from secrets.properties) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${adobeRedirectScheme}" android:host="adobeid" />
             </intent-filter>
         </activity>
 

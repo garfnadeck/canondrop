@@ -12,7 +12,8 @@ object OAuthConfig {
     private data class Decoded(
         val googleAndroidClientId: String = "",
         val adobeClientId: String = "",
-        val adobeClientSecret: String = ""
+        val adobeClientSecret: String = "",
+        val adobeRedirectUri: String = ""
     )
 
     private val decoded: Decoded by lazy {
@@ -30,7 +31,8 @@ object OAuthConfig {
             Decoded(
                 googleAndroidClientId = json.optString("google_android_client_id", "").trim(),
                 adobeClientId = json.optString("adobe_lightroom_client_id", "").trim(),
-                adobeClientSecret = json.optString("adobe_lightroom_client_secret", "").trim()
+                adobeClientSecret = json.optString("adobe_lightroom_client_secret", "").trim(),
+                adobeRedirectUri = json.optString("adobe_lightroom_redirect_uri", "").trim()
             )
         }.getOrDefault(Decoded())
     }
@@ -38,6 +40,18 @@ object OAuthConfig {
     val builtInGoogleClientId: String get() = decoded.googleAndroidClientId
     val builtInAdobeClientId: String get() = decoded.adobeClientId
     val builtInAdobeClientSecret: String get() = decoded.adobeClientSecret
+    val builtInAdobeRedirectUri: String
+        get() = decoded.adobeRedirectUri.ifBlank { "https://garfnadeck.github.io/canondrop/lightroom-callback.html" }
+    val builtInAdobeRedirectScheme: String
+        get() {
+            val uri = builtInAdobeRedirectUri
+            val idx = uri.indexOf("://")
+            if (idx > 0) {
+                val scheme = uri.substring(0, idx)
+                if (scheme != "http" && scheme != "https") return scheme
+            }
+            return ""
+        }
 
     val hasBuiltInGoogleClientId: Boolean get() = builtInGoogleClientId.isNotEmpty()
     val hasBuiltInAdobeClientId: Boolean get() = builtInAdobeClientId.isNotEmpty()

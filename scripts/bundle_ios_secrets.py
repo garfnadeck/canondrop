@@ -49,6 +49,7 @@ def main() -> int:
         "google_ios_client_id": props.get("GOOGLE_IOS_CLIENT_ID", ""),
         "adobe_lightroom_client_id": props.get("ADOBE_LIGHTROOM_CLIENT_ID", ""),
         "adobe_lightroom_client_secret": props.get("ADOBE_LIGHTROOM_CLIENT_SECRET", ""),
+        "adobe_lightroom_redirect_uri": props.get("ADOBE_LIGHTROOM_REDIRECT_URI", ""),
     }
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)

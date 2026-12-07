@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.tsbp.canondrop.data.OAuthConfig
 import cloud.tsbp.canondrop.ui.CanonDropRoot
 import cloud.tsbp.canondrop.ui.theme.CanonDropTheme
 
@@ -78,10 +79,13 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOAuthIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme != "cloud.tsbp.canondrop") return
+        val adobeScheme = OAuthConfig.builtInAdobeRedirectScheme
 
-        val isGoogleCallback = data.host == "oauth2redirect" || data.path?.startsWith("/oauth2redirect") == true
-        val isLightroomCallback = data.host == "lightroomredirect" || data.path?.startsWith("/lightroomredirect") == true
+        val isGoogleCallback = data.scheme == "cloud.tsbp.canondrop" &&
+            (data.host == "oauth2redirect" || data.path?.startsWith("/oauth2redirect") == true)
+        val isLightroomCallback = (data.scheme == "cloud.tsbp.canondrop" &&
+            (data.host == "lightroomredirect" || data.path?.startsWith("/lightroomredirect") == true)) ||
+            (adobeScheme.isNotEmpty() && data.scheme == adobeScheme)
 
         if (isGoogleCallback) {
             handledRedirectOnThisResume = true

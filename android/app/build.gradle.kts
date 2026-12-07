@@ -27,7 +27,8 @@ fun buildObfuscatedOAuthBlob(): String {
     val googleAndroid = oauthSecretsProps.getProperty("GOOGLE_ANDROID_CLIENT_ID", "").trim()
     val adobeId = oauthSecretsProps.getProperty("ADOBE_LIGHTROOM_CLIENT_ID", "").trim()
     val adobeSecret = oauthSecretsProps.getProperty("ADOBE_LIGHTROOM_CLIENT_SECRET", "").trim()
-    val json = "{\"google_android_client_id\":\"${esc(googleAndroid)}\",\"adobe_lightroom_client_id\":\"${esc(adobeId)}\",\"adobe_lightroom_client_secret\":\"${esc(adobeSecret)}\"}"
+    val adobeRedirect = oauthSecretsProps.getProperty("ADOBE_LIGHTROOM_REDIRECT_URI", "").trim()
+    val json = "{\"google_android_client_id\":\"${esc(googleAndroid)}\",\"adobe_lightroom_client_id\":\"${esc(adobeId)}\",\"adobe_lightroom_client_secret\":\"${esc(adobeSecret)}\",\"adobe_lightroom_redirect_uri\":\"${esc(adobeRedirect)}\"}"
     val raw = json.toByteArray(Charsets.UTF_8)
     val pad = ByteArray(32).also { SecureRandom().nextBytes(it) }
     val out = ByteArray(4 + pad.size + raw.size)
@@ -39,6 +40,16 @@ fun buildObfuscatedOAuthBlob(): String {
     return Base64.getEncoder().encodeToString(out)
 }
 
+fun resolveAdobeRedirectScheme(): String {
+    val uri = oauthSecretsProps.getProperty("ADOBE_LIGHTROOM_REDIRECT_URI", "").trim()
+    val idx = uri.indexOf("://")
+    if (idx > 0) {
+        val scheme = uri.substring(0, idx)
+        if (scheme != "http" && scheme != "https") return scheme
+    }
+    return "canondrop-adobe-unused"
+}
+
 android {
     namespace = "cloud.tsbp.canondrop"
     compileSdk = 35
@@ -47,9 +58,10 @@ android {
         applicationId = "cloud.tsbp.canondrop"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.2.3"
+        versionCode = 11
+        versionName = "1.2.4"
         buildConfigField("String", "OAUTH_CONFIG_BLOB", "\"${buildObfuscatedOAuthBlob()}\"")
+        manifestPlaceholders["adobeRedirectScheme"] = resolveAdobeRedirectScheme()
     }
 
     signingConfigs {

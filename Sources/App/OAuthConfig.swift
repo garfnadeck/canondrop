@@ -7,6 +7,7 @@ enum OAuthConfig {
         let google_ios_client_id: String?
         let adobe_lightroom_client_id: String?
         let adobe_lightroom_client_secret: String?
+        let adobe_lightroom_redirect_uri: String?
     }
 
     private static let loaded: DecodedSecrets = {
@@ -17,7 +18,8 @@ enum OAuthConfig {
             return DecodedSecrets(
                 google_ios_client_id: nil,
                 adobe_lightroom_client_id: nil,
-                adobe_lightroom_client_secret: nil
+                adobe_lightroom_client_secret: nil,
+                adobe_lightroom_redirect_uri: nil
             )
         }
         let pad = Array(raw[4..<36])
@@ -31,7 +33,8 @@ enum OAuthConfig {
             ?? DecodedSecrets(
                 google_ios_client_id: nil,
                 adobe_lightroom_client_id: nil,
-                adobe_lightroom_client_secret: nil
+                adobe_lightroom_client_secret: nil,
+                adobe_lightroom_redirect_uri: nil
             )
     }()
 
@@ -45,6 +48,19 @@ enum OAuthConfig {
 
     static var builtInAdobeClientSecret: String {
         (loaded.adobe_lightroom_client_secret ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static var builtInAdobeRedirectURI: String {
+        let configured = (loaded.adobe_lightroom_redirect_uri ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return configured.isEmpty ? "https://garfnadeck.github.io/canondrop/lightroom-callback.html" : configured
+    }
+
+    static var builtInAdobeCallbackScheme: String {
+        let uri = builtInAdobeRedirectURI
+        if let scheme = URL(string: uri)?.scheme, !scheme.isEmpty, scheme != "http", scheme != "https" {
+            return scheme
+        }
+        return "cloud.tsbp.canondrop"
     }
 
     static var hasBuiltInGoogleClientID: Bool { !builtInGoogleClientID.isEmpty }
