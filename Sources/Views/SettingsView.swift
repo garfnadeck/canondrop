@@ -1,6 +1,7 @@
 import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
+    case network = "Rede"
     case camera = "Câmera"
     case drive = "Drive"
     case theme = "Tema"
@@ -10,6 +11,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .network: return "wifi"
         case .camera: return "camera.fill"
         case .drive: return "icloud.and.arrow.up.fill"
         case .theme: return "paintpalette.fill"
@@ -21,48 +23,50 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Environment(TransferManager.self) private var manager
     @Environment(\.openURL) private var openURL
-    @State private var selectedTab: SettingsTab = .camera
+    @State private var selectedTab: SettingsTab = .network
     @State private var portText = ""
     @State private var showFolderPicker = false
-    @State private var copiedSourceBanner = false
+    @State private var copiedBanner: String?
 
     var body: some View {
         let theme = manager.settings.appTheme
 
         NavigationStack {
             VStack(spacing: 0) {
-                // Clean 4-Tab Bar (Câmera | Drive | Tema | OTA)
-                HStack(spacing: 6) {
-                    ForEach(SettingsTab.allCases) { tab in
-                        let active = (selectedTab == tab)
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                selectedTab = tab
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: tab.icon)
-                                    .font(.caption2.weight(.bold))
-                                Text(tab.rawValue)
-                                    .font(.caption.weight(.semibold))
-                                if tab == .ota && manager.otaUpdater.hasUpdate {
-                                    Circle()
-                                        .fill(Color.green)
-                                        .frame(width: 6, height: 6)
+                // Clean 5-Tab Horizontal Bar (Rede | Câmera | Drive | Tema | OTA)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(SettingsTab.allCases) { tab in
+                            let active = (selectedTab == tab)
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    selectedTab = tab
                                 }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: tab.icon)
+                                        .font(.caption2.weight(.bold))
+                                    Text(tab.rawValue)
+                                        .font(.caption.weight(.semibold))
+                                    if tab == .ota && manager.otaUpdater.hasUpdate {
+                                        Circle()
+                                            .fill(Color.green)
+                                            .frame(width: 6, height: 6)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(
+                                    active ? theme.accent : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 11)
+                                )
+                                .foregroundStyle(active ? (theme == .graphiteEditorial || theme == .liquidGlassPro ? Color.black : Color.white) : theme.secondaryText)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(
-                                active ? theme.accent : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 11)
-                            )
-                            .foregroundStyle(active ? (theme == .graphiteEditorial || theme == .liquidGlassPro ? Color.black : Color.white) : theme.secondaryText)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(5)
                 }
-                .padding(5)
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(theme.border, lineWidth: 1))
                 .padding(.horizontal, 16)
@@ -72,6 +76,8 @@ struct SettingsView: View {
 
                 Group {
                     switch selectedTab {
+                    case .network:
+                        networkSettingsTab
                     case .camera:
                         cameraSettingsTab
                     case .drive:
@@ -86,8 +92,20 @@ struct SettingsView: View {
             .background(theme.background)
             .navigationTitle("Ajustes")
             .navigationBarTitleDisplayMode(.inline)
+            .overlay(alignment: .bottom) {
+                if let copiedBanner {
+                    Text("Copiado: \(copiedBanner)")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
             .onAppear {
                 portText = String(manager.settings.ftpPort)
+                manager.networkMonitor.refreshInterfaces()
             }
             .sheet(isPresented: $showFolderPicker) {
                 FolderPicker { url in
@@ -97,96 +115,39 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Tab 1: Câmera & Transferência
+    // MARK: - Tab 1: Rede & Endereços FTP para a Câmera Canon
 
-    private var cameraSettingsTab: some View {
+    private var networkSettingsTab: some View {
         @Bindable var settings = manager.settings
         let theme = settings.appTheme
 
         return Form {
             Section {
-                Picker("Modo 2º Plano", selection: $settings.backgroundMode) {
-                    ForEach(BackgroundKeepAliveMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .onChange(of: settings.backgroundMode) { _, _ in
-                    manager.syncBackgroundKeeper()
-                }
+                networkEndpointRow(
+                    title: "Acesso Pessoal (Hotspot)",
+                    ip: manager.networkMonitor.hotspotIP ?? "172.20.10.1",
+                    isActive: manager.networkMonitor.hotspotIP != nil,
+                    badge: manager.networkMonitor.hotspotIP != nil ? "ATIVO" : "PADRÃO iOS"
+                )
 
-                Text(settings.backgroundMode.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle("Gravar GPS automático (Geotagging)", isOn: $settings.geotagPhotos)
-                    .onChange(of: settings.geotagPhotos) { _, enabled in
-                        if enabled {
-                            manager.backgroundKeeper.requestAlwaysLocationPermission()
-                        }
-                        manager.syncBackgroundKeeper()
-                    }
-
-                Picker("Notificações na Tela", selection: $settings.notificationStyle) {
-                    ForEach(NotificationStyle.allCases) { style in
-                        Text(style.title).tag(style)
-                    }
-                }
-                .onChange(of: settings.notificationStyle) { _, newStyle in
-                    if newStyle != .off {
-                        manager.requestPermissionsIfNeeded()
-                    }
+                if let wifiIP = manager.networkMonitor.wifiIP {
+                    networkEndpointRow(
+                        title: "Wi-Fi Local",
+                        ip: wifiIP,
+                        isActive: true,
+                        badge: "ATIVO"
+                    )
                 }
 
-                Toggle("Manter tela acesa quando aberto", isOn: $settings.keepScreenAwakeWhenOpen)
-                    .onChange(of: settings.keepScreenAwakeWhenOpen) { _, _ in
-                        manager.syncIdleTimer()
-                    }
+                Button {
+                    manager.networkMonitor.refreshInterfaces()
+                } label: {
+                    Label("Atualizar Endereços de Rede", systemImage: "arrow.clockwise")
+                }
             } header: {
-                Text("Segundo Plano e Bateria")
-            }
-
-            Section {
-                Picker("JPEG / HEIF / Vídeos", selection: $settings.destination) {
-                    ForEach(SaveDestination.allCases) { dest in
-                        Text(dest.title).tag(dest)
-                    }
-                }
-
-                if settings.destination != .filesOnly {
-                    HStack {
-                        Text("Álbum no Fotos")
-                        Spacer()
-                        TextField("CanonDrop", text: $settings.albumName)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Picker("cRAW / RAW (.CR3)", selection: $settings.rawDestination) {
-                    ForEach(RAWDestination.allCases) { dest in
-                        Text(dest.title).tag(dest)
-                    }
-                }
-
-                if settings.rawDestination == .externalFolder {
-                    Button {
-                        showFolderPicker = true
-                    } label: {
-                        HStack {
-                            Label("Pasta Externa (Arquivos)", systemImage: "folder.badge.plus")
-                            Spacer()
-                            Text(settings.externalFolderName ?? "Escolher...")
-                                .font(.caption)
-                                .foregroundStyle(settings.externalFolderName != nil ? .green : .orange)
-                        }
-                    }
-                }
-
-                Toggle("JPEG / HEIF (.JPG, .HIF)", isOn: $settings.acceptJPEGAndHEIF)
-                Toggle("RAW Canon (.CR3, .CR2, .DNG)", isOn: $settings.acceptRAW)
-                Toggle("Vídeos (.MP4, .MOV)", isOn: $settings.acceptVideo)
-            } header: {
-                Text("Destino e Formatos")
+                Text("Endereços para a Câmera Canon")
+            } footer: {
+                Text("Digite um dos IPs acima na câmera se usar transferência FTP (Porta \(settings.ftpPort) • Modo Passivo).")
             }
 
             Section {
@@ -249,7 +210,132 @@ struct SettingsView: View {
         .background(theme.background)
     }
 
-    // MARK: - Tab 2: Google Drive
+    private func networkEndpointRow(title: String, ip: String, isActive: Bool, badge: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(badge)
+                        .font(.system(size: 9, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background((isActive ? Color.green : Color.gray).opacity(0.2), in: Capsule())
+                        .foregroundStyle(isActive ? .green : .secondary)
+                }
+                Text(ip)
+                    .font(.body.monospaced().weight(.semibold))
+            }
+            Spacer()
+            Button {
+                UIPasteboard.general.string = ip
+                showCopied(ip)
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    // MARK: - Tab 2: Câmera (Destinos, Formatos e 2º Plano)
+
+    private var cameraSettingsTab: some View {
+        @Bindable var settings = manager.settings
+        let theme = settings.appTheme
+
+        return Form {
+            Section {
+                Picker("JPEG / HEIF / Vídeos", selection: $settings.destination) {
+                    ForEach(SaveDestination.allCases) { dest in
+                        Text(dest.title).tag(dest)
+                    }
+                }
+
+                if settings.destination != .filesOnly {
+                    HStack {
+                        Text("Álbum no Fotos")
+                        Spacer()
+                        TextField("CanonDrop", text: $settings.albumName)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Picker("cRAW / RAW (.CR3)", selection: $settings.rawDestination) {
+                    ForEach(RAWDestination.allCases) { dest in
+                        Text(dest.title).tag(dest)
+                    }
+                }
+
+                if settings.rawDestination == .externalFolder {
+                    Button {
+                        showFolderPicker = true
+                    } label: {
+                        HStack {
+                            Label("Pasta Externa (Arquivos)", systemImage: "folder.badge.plus")
+                            Spacer()
+                            Text(settings.externalFolderName ?? "Escolher...")
+                                .font(.caption)
+                                .foregroundStyle(settings.externalFolderName != nil ? .green : .orange)
+                        }
+                    }
+                }
+            } header: {
+                Text("Onde Salvar")
+            }
+
+            Section {
+                Toggle("JPEG / HEIF (.JPG, .HIF)", isOn: $settings.acceptJPEGAndHEIF)
+                Toggle("RAW Canon (.CR3, .CR2, .DNG)", isOn: $settings.acceptRAW)
+                Toggle("Vídeos (.MP4, .MOV)", isOn: $settings.acceptVideo)
+            } header: {
+                Text("Formatos Aceitos")
+            }
+
+            Section {
+                Picker("Modo 2º Plano", selection: $settings.backgroundMode) {
+                    ForEach(BackgroundKeepAliveMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .onChange(of: settings.backgroundMode) { _, _ in
+                    manager.syncBackgroundKeeper()
+                }
+
+                Toggle("Gravar GPS automático (Geotagging)", isOn: $settings.geotagPhotos)
+                    .onChange(of: settings.geotagPhotos) { _, enabled in
+                        if enabled {
+                            manager.backgroundKeeper.requestAlwaysLocationPermission()
+                        }
+                        manager.syncBackgroundKeeper()
+                    }
+
+                Picker("Notificações na Tela", selection: $settings.notificationStyle) {
+                    ForEach(NotificationStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .onChange(of: settings.notificationStyle) { _, newStyle in
+                    if newStyle != .off {
+                        manager.requestPermissionsIfNeeded()
+                    }
+                }
+
+                Toggle("Manter tela acesa quando aberto", isOn: $settings.keepScreenAwakeWhenOpen)
+                    .onChange(of: settings.keepScreenAwakeWhenOpen) { _, _ in
+                        manager.syncIdleTimer()
+                    }
+            } header: {
+                Text("Segundo Plano e Notificações")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(theme.background)
+    }
+
+    // MARK: - Tab 3: Google Drive Sync (Wi-Fi / 4G-5G + Fila + Histórico)
 
     private var driveSettingsTab: some View {
         @Bindable var settings = manager.settings
@@ -269,39 +355,85 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    if drive.isSignedIn {
+                        Text(settings.googleDriveNetworkPolicy.shortLabel)
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(theme.surfaceAlt, in: Capsule())
+                    }
+                }
+
+                if drive.isUploading, let filename = drive.activeUploadFilename {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Subindo \(filename)")
+                                .font(.caption)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(Int(drive.activeUploadProgress * 100))%")
+                                .font(.caption.monospacedDigit().weight(.bold))
+                        }
+                        ProgressView(value: drive.activeUploadProgress)
+                            .tint(.green)
+                    }
+                }
+
+                if drive.pendingCount > 0 {
+                    Button {
+                        drive.retryFailedAndProcess(forceNetwork: true)
+                    } label: {
+                        Label("Enviar \(drive.pendingCount) arquivo(s) na fila agora", systemImage: "arrow.up.circle.fill")
+                    }
                 }
 
                 NavigationLink {
                     GoogleDriveSetupView()
                 } label: {
-                    Label(drive.isSignedIn ? "Gerenciar Conta e Histórico do Drive" : "Conectar Conta Google Drive", systemImage: "person.crop.circle.badge.checkmark")
-                }
-
-                if drive.pendingCount > 0 {
-                    Button("Enviar \(drive.pendingCount) arquivo(s) na fila agora") {
-                        drive.retryFailedAndProcess(forceNetwork: true)
-                    }
+                    Label(drive.isSignedIn ? "Conta Google e Histórico Completo" : "Conectar Conta Google Drive", systemImage: "person.crop.circle.badge.checkmark")
                 }
             } header: {
-                Text("Status do Google Drive")
+                Text("Google Drive Sync")
+            }
+
+            if !drive.completedRecords.isEmpty {
+                Section {
+                    ForEach(drive.completedRecords.prefix(5)) { rec in
+                        HStack {
+                            Image(systemName: "checkmark.icloud.fill")
+                                .foregroundStyle(.green)
+                                .font(.caption)
+                            Text(rec.filename)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(ByteCountFormatter.string(fromByteCount: Int64(rec.byteCount), countStyle: .file)) • \(rec.uploadedAt.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Últimos Enviados (\(drive.uploadedCountThisSession))")
+                }
             }
 
             Section {
-                HStack {
-                    Text("Pasta no Google Drive")
-                    Spacer()
-                    TextField("CanonDrop", text: $settings.googleDriveFolderName)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(.secondary)
-                }
-
-                Picker("Rede para Upload", selection: $settings.googleDriveNetworkPolicy) {
+                Picker("Rede para Upload (Wi-Fi / 5G-4G)", selection: $settings.googleDriveNetworkPolicy) {
                     ForEach(DriveUploadNetworkPolicy.allCases) { policy in
                         Text(policy.title).tag(policy)
                     }
                 }
                 .onChange(of: settings.googleDriveNetworkPolicy) { _, _ in
                     drive.handleNetworkOrPolicyChange()
+                }
+
+                HStack {
+                    Text("Pasta no Google Drive")
+                    Spacer()
+                    TextField("CanonDrop", text: $settings.googleDriveFolderName)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(.secondary)
                 }
 
                 Toggle("Criar subpasta por data (AAAA-MM-DD)", isOn: $settings.googleDriveOrganizeByDate)
@@ -317,7 +449,7 @@ struct SettingsView: View {
         .background(theme.background)
     }
 
-    // MARK: - Tab 3: Temas (4 opções ao vivo)
+    // MARK: - Tab 4: Temas (4 opções ao vivo)
 
     private var themeSettingsTab: some View {
         let currentTheme = manager.settings.appTheme
@@ -365,7 +497,6 @@ struct SettingsView: View {
                                     .foregroundStyle(isSelected ? option.accent : currentTheme.secondaryText)
                             }
 
-                            // Live miniature palette preview
                             HStack(spacing: 8) {
                                 ForEach(Array(option.swatches.enumerated()), id: \.offset) { _, swatch in
                                     Circle()
@@ -405,7 +536,7 @@ struct SettingsView: View {
         .background(currentTheme.background)
     }
 
-    // MARK: - Tab 4: Atualizações OTA (GitHub Releases + SideStore)
+    // MARK: - Tab 5: Atualizações OTA (GitHub Releases + SideStore)
 
     private var otaSettingsTab: some View {
         let ota = manager.otaUpdater
@@ -413,7 +544,6 @@ struct SettingsView: View {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                // Version Card
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
@@ -463,7 +593,6 @@ struct SettingsView: View {
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.border, lineWidth: 1))
 
-                // Latest Release Card
                 if let rel = ota.latestRelease {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -508,13 +637,12 @@ struct SettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ota.hasUpdate ? theme.accent : theme.border, lineWidth: 1))
                 }
 
-                // Wireless iOS OTA via SideStore/AltStore Source
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Atualização Sem Cabo no iPhone (SideStore)", systemImage: "wifi.circle.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(theme.primaryText)
 
-                    Text("No iPhone, você pode atualizar o CanonDrop 100% pelo Wi-Fi (e renovar automaticamente os 7 dias da Apple) adicionando o feed oficial no SideStore ou AltStore:")
+                    Text("Adicione o feed oficial abaixo no SideStore ou AltStore para atualizar o CanonDrop pelo Wi-Fi sem cabo USB:")
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
 
@@ -529,10 +657,9 @@ struct SettingsView: View {
                     HStack(spacing: 10) {
                         Button {
                             UIPasteboard.general.string = OTAUpdateManager.sideStoreSourceURLString
-                            copiedSourceBanner = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedSourceBanner = false }
+                            showCopied("URL do Feed")
                         } label: {
-                            Label(copiedSourceBanner ? "Copiado!" : "Copiar URL do Feed", systemImage: "doc.on.doc")
+                            Label("Copiar URL do Feed", systemImage: "doc.on.doc")
                                 .font(.caption.weight(.semibold))
                         }
                         .buttonStyle(.bordered)
@@ -557,6 +684,13 @@ struct SettingsView: View {
             if ota.latestRelease == nil {
                 await ota.checkForUpdates()
             }
+        }
+    }
+
+    private func showCopied(_ value: String) {
+        withAnimation { copiedBanner = value }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            withAnimation { copiedBanner = nil }
         }
     }
 

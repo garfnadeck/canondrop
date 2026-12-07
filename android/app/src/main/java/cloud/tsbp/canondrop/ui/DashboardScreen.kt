@@ -38,6 +38,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,10 +111,9 @@ fun DashboardScreen(
                 if (uiState.activeTransfer != null) {
                     ActiveTransferCard(uiState.activeTransfer!!.filename, uiState.activeTransfer!!.bytesReceived, uiState.activeTransfer!!.bytesPerSecond)
                 }
-                if (uiState.settings.rawDestination == RawDestination.GOOGLE_DRIVE || uiState.settings.googleDriveSyncAllFormats || driveState.pendingCount > 0) {
+                if (driveState.isUploading || driveState.pendingCount > 0) {
                     DriveSyncCard(repository, uiState, driveState, onOpenSettings = { onNavigate(AppTab.SETTINGS) })
                 }
-                NetworkEndpointsCard(uiState)
                 StatsStrip(uiState)
             }
 
@@ -148,10 +148,9 @@ fun DashboardScreen(
             if (uiState.activeTransfer != null) {
                 ActiveTransferCard(uiState.activeTransfer!!.filename, uiState.activeTransfer!!.bytesReceived, uiState.activeTransfer!!.bytesPerSecond)
             }
-            if (uiState.settings.rawDestination == RawDestination.GOOGLE_DRIVE || uiState.settings.googleDriveSyncAllFormats || driveState.pendingCount > 0) {
+            if (driveState.isUploading || driveState.pendingCount > 0) {
                 DriveSyncCard(repository, uiState, driveState, onOpenSettings = { onNavigate(AppTab.SETTINGS) })
             }
-            NetworkEndpointsCard(uiState)
             StatsStrip(uiState)
             if (uiState.latestTetherItem != null) {
                 TetherPreviewCard(
@@ -178,11 +177,11 @@ private fun DashboardHeader(onRefresh: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("CanonDrop", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text("Canon EOS • Studio Receiver", fontSize = 12.sp, color = Color(0xFF9A9AA6))
+            Text("CanonDrop", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("Canon EOS • Studio Receiver", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onRefresh) {
-            Icon(Icons.Default.Refresh, contentDescription = "Atualizar Rede", tint = Color.White)
+            Icon(Icons.Default.Refresh, contentDescription = "Atualizar Rede", tint = MaterialTheme.colorScheme.onBackground)
         }
     }
 }

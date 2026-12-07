@@ -16,11 +16,10 @@ struct DashboardView: View {
                         activeTransferCard(transfer)
                     }
 
-                    if shouldShowDriveCard {
-                        googleDriveCard
+                    if manager.driveSync.isUploading || manager.driveSync.pendingCount > 0 {
+                        compactDriveActivityBanner
                     }
 
-                    networkEndpointsCard
                     statsRowCard
 
                     if !manager.transferredItems.isEmpty {
@@ -501,6 +500,49 @@ struct DashboardView: View {
         .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 12))
     }
 
+    // MARK: - Compact Drive Activity Banner (only shown while uploading / queued)
+
+    private var compactDriveActivityBanner: some View {
+        let drive = manager.driveSync
+        return VStack(alignment: .leading, spacing: 8) {
+            if drive.isUploading, let filename = drive.activeUploadFilename {
+                HStack {
+                    Image(systemName: "icloud.and.arrow.up.fill")
+                        .foregroundStyle(.green)
+                    Text("Enviando \(filename) ao Drive")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.primaryText)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(Int(drive.activeUploadProgress * 100))%")
+                        .font(.caption.monospacedDigit().weight(.bold))
+                        .foregroundStyle(.green)
+                }
+                ProgressView(value: drive.activeUploadProgress)
+                    .tint(.green)
+            } else if drive.pendingCount > 0 {
+                HStack {
+                    Image(systemName: "icloud.and.arrow.up")
+                        .foregroundStyle(.orange)
+                    Text(drive.waitingForNetworkReason != nil
+                         ? "\(drive.waitingForNetworkReason!) • \(drive.pendingCount) na fila"
+                         : "\(drive.pendingCount) arquivo(s) na fila do Drive")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.primaryText)
+                    Spacer()
+                    Button("Enviar") {
+                        drive.retryFailedAndProcess(forceNetwork: true)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(14)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.green.opacity(0.3), lineWidth: 1))
+    }
+
     // MARK: - Stats Row
 
     private var statsRowCard: some View {
@@ -516,9 +558,9 @@ struct DashboardView: View {
                 icon: "internaldrive"
             )
             statBox(
-                title: "Álbum",
-                value: manager.settings.destination == .filesOnly ? "Arquivos" : manager.settings.albumName,
-                icon: "folder"
+                title: "Drive",
+                value: manager.driveSync.isSignedIn ? "\(manager.driveSync.uploadedCountThisSession) enviados" : "Off",
+                icon: "icloud.and.arrow.up"
             )
         }
     }

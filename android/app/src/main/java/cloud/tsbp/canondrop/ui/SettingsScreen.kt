@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,16 +29,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -65,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.tsbp.canondrop.core.FtpServer
 import cloud.tsbp.canondrop.core.OtaUpdateManager
 import cloud.tsbp.canondrop.core.TransferRepository
 import cloud.tsbp.canondrop.data.AppTheme
@@ -81,6 +88,7 @@ import cloud.tsbp.canondrop.ui.theme.StudioCardElevated
 import cloud.tsbp.canondrop.ui.theme.paletteFor
 
 private enum class SettingsTab(val label: String, val icon: ImageVector) {
+    NETWORK("Rede", Icons.Default.Wifi),
     CAMERA("Câmera", Icons.Default.CameraAlt),
     DRIVE("Drive", Icons.Default.CloudUpload),
     THEME("Tema", Icons.Default.Palette),
@@ -97,7 +105,7 @@ fun SettingsScreen(repository: TransferRepository) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    var selectedTab by remember { mutableStateOf(SettingsTab.CAMERA) }
+    var selectedTab by remember { mutableStateOf(SettingsTab.NETWORK) }
     var portText by remember(s.ftpPort) { mutableStateOf(s.ftpPort.toString()) }
     var albumText by remember(s.albumName) { mutableStateOf(s.albumName) }
     var driveClientIdText by remember(s.googleClientId) { mutableStateOf(s.googleClientId) }
@@ -132,7 +140,6 @@ fun SettingsScreen(repository: TransferRepository) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header + 4-Tab Segmented Switcher
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -153,6 +160,7 @@ fun SettingsScreen(repository: TransferRepository) {
             }
         }
 
+        // Clean 5-Tab Bar (Rede | Câmera | Drive | Tema | OTA)
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = StudioCard,
@@ -160,21 +168,23 @@ fun SettingsScreen(repository: TransferRepository) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SettingsTab.entries.forEach { tab ->
                     val active = selectedTab == tab
                     Surface(
                         modifier = Modifier
-                            .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { selectedTab = tab },
                         shape = RoundedCornerShape(10.dp),
                         color = if (active) palette.accent else Color.Transparent
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -184,7 +194,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                 modifier = Modifier.size(16.dp),
                                 tint = if (active) palette.onAccent else palette.textSecondary
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 tab.label,
                                 fontSize = 13.sp,
@@ -193,7 +203,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                 maxLines = 1
                             )
                             if (tab == SettingsTab.OTA && otaState.hasUpdate) {
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(5.dp))
                                 Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusGreen))
                             }
                         }
@@ -202,7 +212,6 @@ fun SettingsScreen(repository: TransferRepository) {
             }
         }
 
-        // Scrollable Tab Content
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -210,6 +219,120 @@ fun SettingsScreen(repository: TransferRepository) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (selectedTab) {
+                SettingsTab.NETWORK -> {
+                    SettingsSection("Endereços para a Câmera Canon") {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Porta FTP ${s.ftpPort} • Modo Passivo",
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { repository.networkMonitor.refresh() }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Atualizar Rede")
+                            }
+                        }
+
+                        if (uiState.network.endpoints.isEmpty()) {
+                            Text(
+                                "Conecte o tablet no Wi-Fi ou Hotspot para exibir o IP local.",
+                                fontSize = 12.sp,
+                                color = StatusOrange
+                            )
+                        } else {
+                            uiState.network.endpoints.forEach { ep ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(StudioCardElevated)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(ep.label, fontSize = 11.sp, color = palette.textSecondary)
+                                        Text(ep.ipAddress, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    }
+                                    IconButton(onClick = {
+                                        clipboard.setText(AnnotatedString(ep.ipAddress))
+                                        Toast.makeText(context, "IP copiado: ${ep.ipAddress}", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copiar IP", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSection("Servidor FTP") {
+                        ToggleRow("Iniciar servidor FTP ao abrir app", s.autoStartServer) { v ->
+                            repository.settings.update { it.copy(autoStartServer = v) }
+                        }
+                        ToggleRow("Permitir login FTP Anônimo", s.allowAnonymous) { v ->
+                            repository.settings.update { it.copy(allowAnonymous = v) }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = portText,
+                                onValueChange = { portText = it },
+                                label = { Text("Porta FTP") },
+                                singleLine = true,
+                                modifier = Modifier.width(120.dp)
+                            )
+                            Button(
+                                onClick = {
+                                    val parsed = portText.toIntOrNull()?.coerceIn(1024, 65535) ?: 2121
+                                    portText = parsed.toString()
+                                    repository.settings.update { it.copy(ftpPort = parsed) }
+                                    repository.restartServer()
+                                }
+                            ) {
+                                Text("Aplicar e Reiniciar FTP")
+                            }
+                        }
+                    }
+
+                    SettingsSection("Diagnóstico — Console ao Vivo (${uiState.logs.size})") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { showLogs = !showLogs }) {
+                                Text(if (showLogs) "Ocultar Console" else "Abrir Console")
+                            }
+                            if (uiState.logs.isNotEmpty()) {
+                                OutlinedButton(onClick = {
+                                    val text = uiState.logs.take(60).joinToString("\n") { "[${it.time}] ${it.message}" }
+                                    clipboard.setText(AnnotatedString(text))
+                                    Toast.makeText(context, "Logs copiados", Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Text("Copiar")
+                                }
+                                OutlinedButton(onClick = { repository.clearLogs() }) {
+                                    Text("Limpar")
+                                }
+                            }
+                        }
+                        if (showLogs) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                uiState.logs.take(50).forEach { entry ->
+                                    Text(
+                                        "[${entry.time}] ${entry.message}",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFFCCCCCC)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 SettingsTab.CAMERA -> {
                     SettingsSection("Onde Salvar") {
                         Text("JPEG / HEIF / Vídeos", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
@@ -263,7 +386,7 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
                     }
 
-                    SettingsSection("Formatos, FTP e Segundo Plano") {
+                    SettingsSection("Formatos e Segundo Plano") {
                         ToggleRow("Aceitar JPEG / HEIF (.JPG, .HIF)", s.acceptJpegAndHeif) { v ->
                             repository.settings.update { it.copy(acceptJpegAndHeif = v) }
                         }
@@ -275,29 +398,6 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
                         ToggleRow("Manter tela acesa quando aberto", s.keepScreenOnWhenOpen) { v ->
                             repository.settings.update { it.copy(keepScreenOnWhenOpen = v) }
-                        }
-                        ToggleRow("Permitir login FTP Anônimo", s.allowAnonymous) { v ->
-                            repository.settings.update { it.copy(allowAnonymous = v) }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = portText,
-                                onValueChange = { portText = it },
-                                label = { Text("Porta FTP") },
-                                singleLine = true,
-                                modifier = Modifier.width(120.dp)
-                            )
-                            Button(
-                                onClick = {
-                                    val parsed = portText.toIntOrNull()?.coerceIn(1024, 65535) ?: 2121
-                                    portText = parsed.toString()
-                                    repository.settings.update { it.copy(ftpPort = parsed) }
-                                    repository.restartServer()
-                                }
-                            ) {
-                                Text("Aplicar e Reiniciar FTP")
-                            }
                         }
 
                         OutlinedButton(
@@ -314,56 +414,71 @@ fun SettingsScreen(repository: TransferRepository) {
                             Text("Desativar otimização de bateria (Recomendado Samsung One UI)")
                         }
                     }
+                }
 
-                    SettingsSection("Diagnóstico — Console ao Vivo (${uiState.logs.size})") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { showLogs = !showLogs }) {
-                                Text(if (showLogs) "Ocultar Console" else "Abrir Console")
+                SettingsTab.DRIVE -> {
+                    SettingsSection("Google Drive Sync") {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (driveState.isSignedIn) "Conectado: ${driveState.connectedEmail ?: "Conta Google"}"
+                                    else "Desconectado",
+                                    color = if (driveState.isSignedIn) StatusGreen else StatusOrange,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    "Pasta: Meu Drive / ${s.googleDriveFolderName.ifBlank { "CanonDrop" }}${if (s.googleDriveOrganizeByDate) " / AAAA-MM-DD" else ""}",
+                                    fontSize = 12.sp,
+                                    color = palette.textSecondary
+                                )
                             }
-                            if (uiState.logs.isNotEmpty()) {
-                                OutlinedButton(onClick = {
-                                    val text = uiState.logs.take(60).joinToString("\n") { "[${it.time}] ${it.message}" }
-                                    clipboard.setText(AnnotatedString(text))
-                                    Toast.makeText(context, "Logs copiados", Toast.LENGTH_SHORT).show()
-                                }) {
-                                    Text("Copiar")
-                                }
-                                OutlinedButton(onClick = { repository.clearLogs() }) {
-                                    Text("Limpar")
-                                }
+                            Surface(shape = RoundedCornerShape(50), color = StudioCardElevated) {
+                                Text(
+                                    s.driveNetworkPolicy.shortLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
                             }
                         }
-                        if (showLogs) {
+
+                        if (driveState.isUploading && driveState.activeFilename != null) {
+                            Text("Subindo ${driveState.activeFilename} (${(driveState.activeProgress * 100).toInt()}%)", fontSize = 12.sp)
+                            LinearProgressIndicator(
+                                progress = { driveState.activeProgress },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                color = StatusGreen
+                            )
+                        } else if (driveState.pendingCount > 0) {
+                            Button(
+                                onClick = { repository.driveSync.retryFailedAndProcess(forceNetwork = true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusGreen, contentColor = Color.Black),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Enviar ${driveState.pendingCount} arquivo(s) na fila agora")
+                            }
+                        }
+
+                        if (driveState.completedRecords.isNotEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black)
+                                    .background(StudioCardElevated)
                                     .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                uiState.logs.take(50).forEach { entry ->
-                                    Text(
-                                        "[${entry.time}] ${entry.message}",
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = Color(0xFFCCCCCC)
-                                    )
+                                Text("Últimos enviados (${driveState.uploadedCountSession}):", fontSize = 11.sp, color = palette.textSecondary)
+                                driveState.completedRecords.take(4).forEach { rec ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Default.CloudDone, null, tint = StatusGreen, modifier = Modifier.size(14.dp))
+                                        Text(rec.filename, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                        Text(FtpServer.formatBytes(rec.byteCount), fontSize = 11.sp, color = palette.textSecondary)
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-
-                SettingsTab.DRIVE -> {
-                    SettingsSection("Sincronia com Google Drive") {
-                        Text(
-                            if (driveState.isSignedIn) "Conectado: ${driveState.connectedEmail ?: "Conta Google"}"
-                            else "Desconectado",
-                            color = if (driveState.isSignedIn) StatusGreen else StatusOrange,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        )
 
                         OutlinedTextField(
                             value = driveClientIdText,
@@ -434,8 +549,8 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
                     }
 
-                    SettingsSection("Preferências de Upload") {
-                        Text("Rede para Upload", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
+                    SettingsSection("Rede e Preferências de Upload") {
+                        Text("Rede para Upload (Wi-Fi / 5G-4G)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             DriveNetworkPolicy.entries.forEach { policy ->
                                 FilterChip(
