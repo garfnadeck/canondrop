@@ -151,6 +151,25 @@ class GoogleDriveSyncManager(
 
     // MARK: - OAuth2 PKCE (Custom Tabs)
 
+    fun resetAuthState() {
+        pendingCodeVerifier = null
+        _state.update { it.copy(isAuthenticating = false, authError = null) }
+    }
+
+    fun onAppResumedWithoutRedirect() {
+        if (_state.value.isAuthenticating && pendingCodeVerifier != null) {
+            // User pressed Back from Chrome Custom Tabs (e.g., invalid Client ID error page)
+            // Unlock UI cleanly so they can edit the Client ID and try again!
+            pendingCodeVerifier = null
+            _state.update {
+                it.copy(
+                    isAuthenticating = false,
+                    authError = it.authError ?: "Login não concluído. Confira o Client ID acima (ou veja a FAQ abaixo) e tente novamente."
+                )
+            }
+        }
+    }
+
     fun startSignIn(activityContext: Context) {
         val clientId = settings.current.googleClientId.trim()
         if (!clientId.endsWith(".apps.googleusercontent.com")) {

@@ -444,6 +444,53 @@ struct SettingsView: View {
             } footer: {
                 Text("Para o Auto Import do Lightroom Classic no PC, mantenha 'Criar subpasta por data' desativado.")
             }
+
+            Section {
+                DisclosureGroup("Passo a passo + Solução de erros OAuth") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("""
+                        1. Acesse console.cloud.google.com e crie (ou selecione) um projeto.
+                        2. Vá em APIs e serviços → Biblioteca, pesquise "Google Drive API" e clique em ATIVAR.
+                        3. Em Tela de permissão OAuth (Externo) → Usuários de teste, adicione seu Gmail (obrigatório!).
+                        4. Em Credenciais → + Criar credenciais → ID do cliente OAuth:
+                           • Tipo: iOS
+                           • ID do pacote (Bundle ID): cloud.tsbp.canondrop
+                        5. Cole o Client ID (.apps.googleusercontent.com) em "Conta Google" acima e conecte.
+                        """)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(3)
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Erros comuns:")
+                                .font(.caption.weight(.bold))
+                            Text("• 403 access_denied: adicione seu Gmail em 'Usuários de teste'.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text("• 403 Drive API disabled: ative a 'Google Drive API' na Biblioteca.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text("• 400 invalid_client: confira se criou credencial do tipo iOS e colou o Client ID sem espaços.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10))
+
+                        if let consoleURL = URL(string: "https://console.cloud.google.com/apis/credentials") {
+                            Button("Abrir Google Cloud Console") {
+                                openURL(consoleURL)
+                            }
+                            .buttonStyle(.bordered)
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            } header: {
+                Text("FAQ — Autorizar API do Google Drive")
+            }
         }
         .scrollContentBackground(.hidden)
         .background(theme.background)

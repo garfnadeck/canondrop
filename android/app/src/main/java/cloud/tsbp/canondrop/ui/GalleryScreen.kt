@@ -2,6 +2,7 @@ package cloud.tsbp.canondrop.ui
 
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,14 +32,17 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,7 +70,48 @@ import cloud.tsbp.canondrop.ui.theme.CanonRed
 import cloud.tsbp.canondrop.ui.theme.StatusCyan
 import cloud.tsbp.canondrop.ui.theme.StatusGreen
 import cloud.tsbp.canondrop.ui.theme.StudioCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+
+/**
+ * Memory-bounded LRU cache of downsampled grid thumbnails so scrolling through
+ * hundreds of received photos stays locked at 120Hz with zero main-thread jank.
+ */
+private object GalleryThumbnailCache {
+    private val cache = object : LruCache<String, ImageBitmap>(48 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            // Size in KB (width * height * 4 bytes / 1024)
+            return ((value.width.toLong() * value.height.toLong() * 4L) / 1024L).toInt().coerceAtLeast(1)
+        }
+    }
+
+    fun get(path: String): ImageBitmap? = cache.get(path)
+
+    fun put(path: String, bitmap: ImageBitmap) {
+        cache.put(path, bitmap)
+    }
+
+    fun decodeDownsampled(path: String, maxDim: Int): ImageBitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sample = 1
+            val largest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (largest / sample > maxDim * 2) {
+                sample *= 2
+            }
+
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+        }.getOrNull()
+    }
+}
 
 @Composable
 fun GalleryScreen(repository: TransferRepository) {
@@ -114,7 +160,7 @@ fun GalleryScreen(repository: TransferRepository) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "As fotos recebidas da sua câmera Canon aparecerão aqui com zoom 8x para conferência de foco.",
-                    color = Color(0xFF9A9AA6),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp
                 )
             }
@@ -125,53 +171,80 @@ fun GalleryScreen(repository: TransferRepository) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(uiState.items, key = { it.id }) { item ->
-                    val thumb = remember(item.previewImagePath) {
-                        item.previewImagePath?.let { BitmapFactory.decodeFile(it) }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1.35f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(StudioCard)
-                            .clickable { selectedItem = item }
-                    ) {
-                        if (thumb != null) {
-                            Image(
-                                bitmap = thumb.asImageBitmap(),
-                                contentDescription = item.filename,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.68f))
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FormatChip(item.format)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                item.filename,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (item.queuedForGoogleDrive) {
-                                Icon(
-                                    if (item.uploadedToGoogleDrive) Icons.Default.CloudDone else Icons.Default.CloudUpload,
-                                    contentDescription = null,
-                                    tint = if (item.uploadedToGoogleDrive) StatusGreen else StatusCyan,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
+                items(
+                    items = uiState.items,
+                    key = { it.id },
+                    contentType = { "photo_tile" }
+                ) { item ->
+                    GalleryPhotoTile(
+                        item = item,
+                        onClick = { selectedItem = item }
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryPhotoTile(
+    item: TransferredItem,
+    onClick: () -> Unit
+) {
+    val path = item.previewImagePath
+    val cachedInitial = remember(path) { path?.let { GalleryThumbnailCache.get(it) } }
+    val thumb by produceState(initialValue = cachedInitial, key1 = path) {
+        if (value == null && path != null) {
+            val decoded = withContext(Dispatchers.IO) {
+                GalleryThumbnailCache.decodeDownsampled(path, maxDim = 420)
+            }
+            if (decoded != null) {
+                GalleryThumbnailCache.put(path, decoded)
+                value = decoded
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .aspectRatio(1.35f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioCard)
+            .clickable(onClick = onClick)
+    ) {
+        if (thumb != null) {
+            Image(
+                bitmap = thumb!!,
+                contentDescription = item.filename,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FormatChip(item.format)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                item.filename,
+                fontSize = 11.sp,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (item.queuedForGoogleDrive) {
+                Icon(
+                    if (item.uploadedToGoogleDrive) Icons.Default.CloudDone else Icons.Default.CloudUpload,
+                    contentDescription = null,
+                    tint = if (item.uploadedToGoogleDrive) StatusGreen else StatusCyan,
+                    modifier = Modifier.size(15.dp)
+                )
             }
         }
     }
@@ -180,8 +253,13 @@ fun GalleryScreen(repository: TransferRepository) {
 @Composable
 fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val bitmap = remember(item.previewImagePath) {
-        item.previewImagePath?.let { BitmapFactory.decodeFile(it) }
+    val path = item.previewImagePath
+    val fullBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = path) {
+        if (path != null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+            }
+        }
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -191,9 +269,9 @@ fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            if (bitmap != null) {
+            if (fullBitmap != null) {
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = fullBitmap!!,
                     contentDescription = item.filename,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -224,6 +302,8 @@ fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
                             translationY = offset.y
                         }
                 )
+            } else {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
             }
 
             // Top Info Bar
@@ -238,7 +318,7 @@ fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
                 FormatChip(item.format)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(item.filename, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(item.filename, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
                     Text(
                         "${item.formattedSize} • ${"%.1f".format(item.speedMBps)} MB/s • ${item.destinationLabel} • Zoom ${"%.1f".format(scale)}x",
                         fontSize = 12.sp,
@@ -261,17 +341,21 @@ fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
 
 private fun shareFiles(context: android.content.Context, files: List<File>) {
     if (files.isEmpty()) return
-    val uris = ArrayList(files.map { file ->
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val uris = ArrayList<android.net.Uri>(files.map {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it)
     })
-    val intent = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
-        type = "*/*"
-        if (uris.size == 1) {
+    val intent = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = "*/*"
             putExtra(Intent.EXTRA_STREAM, uris.first())
-        } else {
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
-    context.startActivity(Intent.createChooser(intent, "Enviar para Lightroom / Drive"))
+    context.startActivity(Intent.createChooser(intent, "Enviar RAW para Lightroom / Apps"))
 }

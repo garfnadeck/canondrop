@@ -29,9 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
@@ -106,11 +110,12 @@ fun SettingsScreen(repository: TransferRepository) {
     val clipboard = LocalClipboardManager.current
 
     var selectedTab by remember { mutableStateOf(SettingsTab.NETWORK) }
-    var portText by remember(s.ftpPort) { mutableStateOf(s.ftpPort.toString()) }
-    var albumText by remember(s.albumName) { mutableStateOf(s.albumName) }
-    var driveClientIdText by remember(s.googleClientId) { mutableStateOf(s.googleClientId) }
-    var driveFolderText by remember(s.googleDriveFolderName) { mutableStateOf(s.googleDriveFolderName) }
+    var portText by remember { mutableStateOf(s.ftpPort.toString()) }
+    var albumText by remember { mutableStateOf(s.albumName) }
+    var driveClientIdText by remember { mutableStateOf(s.googleClientId) }
+    var driveFolderText by remember { mutableStateOf(s.googleDriveFolderName) }
     var showLogs by remember { mutableStateOf(false) }
+    var showDriveFaq by remember { mutableStateOf(false) }
 
     val sha1 = remember { repository.driveSync.getAppSigningSha1() }
 
@@ -484,10 +489,22 @@ fun SettingsScreen(repository: TransferRepository) {
                             value = driveClientIdText,
                             onValueChange = {
                                 driveClientIdText = it
+                                repository.driveSync.resetAuthState()
                                 repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
                             },
                             label = { Text("Google OAuth Android Client ID (.apps.googleusercontent.com)") },
                             singleLine = true,
+                            trailingIcon = {
+                                if (driveClientIdText.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        driveClientIdText = ""
+                                        repository.driveSync.resetAuthState()
+                                        repository.settings.update { st -> st.copy(googleClientId = "") }
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Client ID")
+                                    }
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -534,16 +551,119 @@ fun SettingsScreen(repository: TransferRepository) {
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
-                                onClick = { repository.driveSync.startSignIn(context) },
-                                enabled = driveClientIdText.isNotBlank() && !driveState.isAuthenticating,
+                                onClick = {
+                                    repository.settings.update { st -> st.copy(googleClientId = driveClientIdText.trim()) }
+                                    repository.driveSync.startSignIn(context)
+                                },
+                                enabled = driveClientIdText.trim().isNotBlank() && !driveState.isAuthenticating,
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (driveState.isSignedIn) "Reconectar Google" else "Conectar Conta Google")
+                                Text(
+                                    when {
+                                        driveState.isAuthenticating -> "Aguardando Google..."
+                                        driveState.isSignedIn -> "Reconectar Google"
+                                        else -> "Conectar Conta Google"
+                                    }
+                                )
                             }
-                            if (driveState.isSignedIn) {
+                            if (driveState.isAuthenticating) {
+                                OutlinedButton(onClick = { repository.driveSync.resetAuthState() }) {
+                                    Text("Cancelar")
+                                }
+                            } else if (driveState.isSignedIn) {
                                 OutlinedButton(onClick = { repository.driveSync.signOut() }) {
                                     Text("Sair")
+                                }
+                            }
+                        }
+                    }
+
+                    // Expandable Google Drive API Authorization FAQ
+                    SettingsSection("FAQ — Como Autorizar a API do Google Drive") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDriveFaq = !showDriveFaq },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.HelpOutline, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (showDriveFaq) "Ocultar passo a passo e solução de erros"
+                                else "Ver passo a passo completo + solução de erros OAuth",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (showDriveFaq) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = palette.accent
+                            )
+                        }
+
+                        if (showDriveFaq) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    """
+                                    1. Acesse console.cloud.google.com e crie (ou selecione) um projeto.
+                                    2. No menu esquerdo, vá em APIs e serviços → Biblioteca, pesquise "Google Drive API" e clique em ATIVAR.
+                                    3. Vá em APIs e serviços → Tela de permissão OAuth (ou Google Auth Platform → Público-alvo):
+                                       • Escolha tipo Externo (External) e salve.
+                                       • Em "Usuários de teste" (Test users), clique em + ADD USERS e adicione o seu Gmail (obrigatório!).
+                                    4. Vá em APIs e serviços → Credenciais → + Criar credenciais → ID do cliente OAuth:
+                                       • Tipo de aplicativo: Android.
+                                       • Nome do pacote: cloud.tsbp.canondrop (copie acima).
+                                       • Impressão digital SHA-1: copie o SHA-1 exibido acima.
+                                    5. Copie o Client ID gerado (termina em .apps.googleusercontent.com), cole no campo acima e toque em "Conectar Conta Google".
+                                    """.trimIndent(),
+                                    fontSize = 12.sp,
+                                    color = palette.textSecondary,
+                                    lineHeight = 18.sp
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(StudioCardElevated)
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("Erros comuns e como resolver:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "• Erro 403 access_denied / App não verificado: faltou adicionar seu Gmail em 'Usuários de teste' na Tela de permissão OAuth.",
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "• Erro 403 Google Drive API has not been used: ative a 'Google Drive API' na Biblioteca do projeto.",
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "• Erro 400 invalid_client / Client ID errado: volte para o CanonDrop, toque no X no campo Client ID, cole o código correto (tipo Android) e conecte novamente.",
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/apis/credentials"))
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Abrir Google Cloud Console no Navegador")
                                 }
                             }
                         }

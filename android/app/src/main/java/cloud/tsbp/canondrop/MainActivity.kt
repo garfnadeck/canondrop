@@ -58,9 +58,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var handledRedirectOnThisResume = false
+
     override fun onResume() {
         super.onResume()
-        (application as CanonDropApp).repository.networkMonitor.refresh()
+        val repo = (application as CanonDropApp).repository
+        repo.networkMonitor.refresh()
+        if (!handledRedirectOnThisResume) {
+            repo.driveSync.onAppResumedWithoutRedirect()
+        }
+        handledRedirectOnThisResume = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -71,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private fun handleOAuthIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme == "cloud.tsbp.canondrop" && data.host == "oauth2redirect") {
+            handledRedirectOnThisResume = true
             (application as CanonDropApp).repository.driveSync.handleOAuthRedirect(data)
         }
     }

@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.1.3",
+          "buildVersion": "5",
+          "date": "2026-12-07T18:01:00-03:00",
+          "localizedDescription": "• Rolagem 120Hz na aba Recebidas do Android (miniaturas assíncronas + LruCache em memória)\n• Correção do campo OAuth Client ID no Android (botão Limpar + desbloqueio automático ao voltar do navegador)\n• FAQ passo a passo para autorizar a API do Google Drive em Ajustes → Drive (Android e iOS)",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.1.3/CanonDrop-v1.1.3-iOS.ipa",
+          "size": 2243638,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.1.2",
           "buildVersion": "4",
           "date": "2026-12-07T17:12:00-03:00",
