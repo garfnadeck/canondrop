@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.3",
+          "buildVersion": "9",
+          "date": "2026-12-07T20:06:00-03:00",
+          "localizedDescription": "• Retorno OAuth do Adobe Lightroom via ponte HTTPS oficial (garfnadeck.github.io/canondrop/lightroom-callback.html) + CFBundleURLTypes no iOS — corrige travamento após clicar em Allow access no iPhone e Android\n• Página Termos de Uso (terms.html) adicionada ao GitHub Pages para aprovação na Adobe",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.3/CanonDrop-v1.2.3-iOS.ipa",
+          "size": 2367180,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.2",
           "buildVersion": "8",
           "date": "2026-12-07T19:43:00-03:00",

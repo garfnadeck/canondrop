@@ -50,7 +50,7 @@ final class LightroomSyncManager: NSObject {
     private var cachedAlbumId: String?
     private var cachedAlbumName: String?
 
-    private let redirectURI = "cloud.tsbp.canondrop:/lightroomredirect"
+    private let redirectURI = "https://garfnadeck.github.io/canondrop/lightroom-callback.html"
     private let callbackScheme = "cloud.tsbp.canondrop"
 
     private let kcAccessToken = "adobe_lr_access_token"

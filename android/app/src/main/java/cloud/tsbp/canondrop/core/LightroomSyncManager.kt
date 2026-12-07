@@ -76,7 +76,7 @@ class LightroomSyncManager(
     private val queueDir = File(context.filesDir, "LightroomQueue").apply { mkdirs() }
     private val manifestFile = File(queueDir, "manifest.json")
 
-    private val redirectUri = "cloud.tsbp.canondrop:/lightroomredirect"
+    private val redirectUri = "https://garfnadeck.github.io/canondrop/lightroom-callback.html"
 
     private val _state = MutableStateFlow(LightroomSyncState())
     val state: StateFlow<LightroomSyncState> = _state.asStateFlow()

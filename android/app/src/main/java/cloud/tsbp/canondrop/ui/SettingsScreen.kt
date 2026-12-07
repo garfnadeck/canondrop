@@ -975,7 +975,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                 Text("Redirect URI (Adobe Developer Console):", fontSize = 11.sp, color = palette.textSecondary)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "cloud.tsbp.canondrop:/lightroomredirect",
+                                        "https://garfnadeck.github.io/canondrop/lightroom-callback.html",
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
                                         modifier = Modifier.weight(1f)
@@ -986,7 +986,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                         color = CanonRed,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.clickable {
-                                            clipboard.setText(AnnotatedString("cloud.tsbp.canondrop:/lightroomredirect"))
+                                            clipboard.setText(AnnotatedString("https://garfnadeck.github.io/canondrop/lightroom-callback.html"))
                                             Toast.makeText(context, "Redirect URI copiado", Toast.LENGTH_SHORT).show()
                                         }
                                     )
@@ -1061,9 +1061,9 @@ fun SettingsScreen(repository: TransferRepository) {
                                     """
                                     1. Acesse developer.adobe.com/console e faça login com sua conta Adobe Creative Cloud.
                                     2. Crie um projeto → "+ Add API" → selecione "Lightroom Services".
-                                    3. Escolha OAuth Native App (PKCE):
-                                       • Default Redirect URI: cloud.tsbp.canondrop:/lightroomredirect
-                                       • Redirect URI Pattern: cloud\.tsbp\.canondrop:/lightroomredirect
+                                    3. Configure o Redirect URI na credencial OAuth:
+                                       • Default Redirect URI: https://garfnadeck.github.io/canondrop/lightroom-callback.html
+                                       • Redirect URI Pattern: https://garfnadeck\.github\.io/canondrop/lightroom-callback\.html
                                     4. Copie o Client ID (API Key) gerado e cole no campo acima.
                                     5. Toque em "Conectar Conta Adobe". As fotos sobem direto para seu catálogo (Lightroom Mobile, Web e Classic Sync).
                                     """.trimIndent(),

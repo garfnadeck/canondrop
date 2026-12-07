@@ -698,12 +698,12 @@ struct SettingsView: View {
                                 Text("Redirect URI (Adobe Console)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                Text("cloud.tsbp.canondrop:/lightroomredirect")
+                                Text("https://garfnadeck.github.io/canondrop/lightroom-callback.html")
                                     .font(.caption2.monospaced().weight(.semibold))
                             }
                             Spacer()
                             Button {
-                                UIPasteboard.general.string = "cloud.tsbp.canondrop:/lightroomredirect"
+                                UIPasteboard.general.string = "https://garfnadeck.github.io/canondrop/lightroom-callback.html"
                                 showCopied("Redirect URI")
                             } label: {
                                 Image(systemName: "doc.on.doc")
@@ -723,9 +723,9 @@ struct SettingsView: View {
                         Text("""
                         1. Acesse developer.adobe.com/console e faça login com sua conta Adobe Creative Cloud.
                         2. Crie um novo projeto → "+ Add API" → escolha "Lightroom Services" (ou solicite acesso Lightroom API se necessário).
-                        3. Em OAuth, escolha "OAuth Native App" (com PKCE):
-                           • Default Redirect URI: cloud.tsbp.canondrop:/lightroomredirect
-                           • Redirect URI Pattern: cloud\\.tsbp\\.canondrop:/lightroomredirect
+                        3. Em OAuth, configure o Redirect URI:
+                           • Default Redirect URI: https://garfnadeck.github.io/canondrop/lightroom-callback.html
+                           • Redirect URI Pattern: https://garfnadeck\\.github\\.io/canondrop/lightroom-callback\\.html
                         4. Copie o Client ID (API Key) gerado e cole no campo acima.
                         5. Toque em "Conectar Conta Adobe Lightroom" e autorize.
                         """)
