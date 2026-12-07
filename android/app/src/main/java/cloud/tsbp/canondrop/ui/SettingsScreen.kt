@@ -1,0 +1,661 @@
+package cloud.tsbp.canondrop.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.tsbp.canondrop.core.OtaUpdateManager
+import cloud.tsbp.canondrop.core.TransferRepository
+import cloud.tsbp.canondrop.data.AppTheme
+import cloud.tsbp.canondrop.data.DriveNetworkPolicy
+import cloud.tsbp.canondrop.data.RawDestination
+import cloud.tsbp.canondrop.data.SaveDestination
+import cloud.tsbp.canondrop.ui.theme.CanonRed
+import cloud.tsbp.canondrop.ui.theme.LocalStudioPalette
+import cloud.tsbp.canondrop.ui.theme.StatusGreen
+import cloud.tsbp.canondrop.ui.theme.StatusOrange
+import cloud.tsbp.canondrop.ui.theme.StudioBorder
+import cloud.tsbp.canondrop.ui.theme.StudioCard
+import cloud.tsbp.canondrop.ui.theme.StudioCardElevated
+import cloud.tsbp.canondrop.ui.theme.paletteFor
+
+private enum class SettingsTab(val label: String, val icon: ImageVector) {
+    CAMERA("Câmera", Icons.Default.CameraAlt),
+    DRIVE("Drive", Icons.Default.CloudUpload),
+    THEME("Tema", Icons.Default.Palette),
+    OTA("OTA", Icons.Default.SystemUpdate)
+}
+
+@Composable
+fun SettingsScreen(repository: TransferRepository) {
+    val uiState by repository.uiState.collectAsStateWithLifecycle()
+    val driveState by repository.driveSync.state.collectAsStateWithLifecycle()
+    val otaState by repository.otaUpdater.state.collectAsStateWithLifecycle()
+    val palette = LocalStudioPalette.current
+    val s = uiState.settings
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    var selectedTab by remember { mutableStateOf(SettingsTab.CAMERA) }
+    var portText by remember(s.ftpPort) { mutableStateOf(s.ftpPort.toString()) }
+    var albumText by remember(s.albumName) { mutableStateOf(s.albumName) }
+    var driveClientIdText by remember(s.googleClientId) { mutableStateOf(s.googleClientId) }
+    var driveFolderText by remember(s.googleDriveFolderName) { mutableStateOf(s.googleDriveFolderName) }
+    var showLogs by remember { mutableStateOf(false) }
+
+    val sha1 = remember { repository.driveSync.getAppSigningSha1() }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            repository.saveExternalFolderUri(uri)
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == SettingsTab.OTA && otaState.latestRelease == null && !otaState.isChecking) {
+            repository.otaUpdater.checkForUpdates()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Header + 4-Tab Segmented Switcher
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Ajustes", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = CanonRed.copy(alpha = 0.16f)
+            ) {
+                Text(
+                    "v${otaState.currentVersion}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CanonRed,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = StudioCard,
+            border = BorderStroke(1.dp, StudioBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SettingsTab.entries.forEach { tab ->
+                    val active = selectedTab == tab
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selectedTab = tab },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) palette.accent else Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                tab.icon,
+                                contentDescription = tab.label,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (active) palette.onAccent else palette.textSecondary
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                tab.label,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) palette.onAccent else palette.textSecondary,
+                                maxLines = 1
+                            )
+                            if (tab == SettingsTab.OTA && otaState.hasUpdate) {
+                                Spacer(Modifier.width(4.dp))
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StatusGreen))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scrollable Tab Content
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            when (selectedTab) {
+                SettingsTab.CAMERA -> {
+                    SettingsSection("Onde Salvar") {
+                        Text("JPEG / HEIF / Vídeos", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
+                        SaveDestination.entries.forEach { dest ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { repository.settings.update { it.copy(destination = dest) } },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = s.destination == dest, onClick = { repository.settings.update { it.copy(destination = dest) } })
+                                Column {
+                                    Text(dest.title, fontSize = 14.sp)
+                                    Text(dest.subtitle, fontSize = 11.sp, color = palette.textSecondary)
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = albumText,
+                            onValueChange = {
+                                albumText = it
+                                repository.settings.update { st -> st.copy(albumName = it) }
+                            },
+                            label = { Text("Álbum na Galeria") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(4.dp))
+                        Text("Destino Exclusivo para cRAW / RAW (.CR3)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = CanonRed)
+                        RawDestination.entries.forEach { dest ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { repository.settings.update { it.copy(rawDestination = dest) } },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = s.rawDestination == dest, onClick = { repository.settings.update { it.copy(rawDestination = dest) } })
+                                Column {
+                                    Text(dest.title, fontSize = 14.sp)
+                                    Text(dest.subtitle, fontSize = 11.sp, color = palette.textSecondary)
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { folderPickerLauncher.launch(null) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (s.externalTreeLabel != null) "Pasta / microSD selecionada: ${s.externalTreeLabel} (Trocar)"
+                                else "Escolher Pasta Local / Cartão microSD"
+                            )
+                        }
+                    }
+
+                    SettingsSection("Formatos, FTP e Segundo Plano") {
+                        ToggleRow("Aceitar JPEG / HEIF (.JPG, .HIF)", s.acceptJpegAndHeif) { v ->
+                            repository.settings.update { it.copy(acceptJpegAndHeif = v) }
+                        }
+                        ToggleRow("Aceitar RAW Canon (.CR3, .CR2, .DNG)", s.acceptRaw) { v ->
+                            repository.settings.update { it.copy(acceptRaw = v) }
+                        }
+                        ToggleRow("Aceitar Vídeos (.MP4, .MOV)", s.acceptVideo) { v ->
+                            repository.settings.update { it.copy(acceptVideo = v) }
+                        }
+                        ToggleRow("Manter tela acesa quando aberto", s.keepScreenOnWhenOpen) { v ->
+                            repository.settings.update { it.copy(keepScreenOnWhenOpen = v) }
+                        }
+                        ToggleRow("Permitir login FTP Anônimo", s.allowAnonymous) { v ->
+                            repository.settings.update { it.copy(allowAnonymous = v) }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = portText,
+                                onValueChange = { portText = it },
+                                label = { Text("Porta FTP") },
+                                singleLine = true,
+                                modifier = Modifier.width(120.dp)
+                            )
+                            Button(
+                                onClick = {
+                                    val parsed = portText.toIntOrNull()?.coerceIn(1024, 65535) ?: 2121
+                                    portText = parsed.toString()
+                                    repository.settings.update { it.copy(ftpPort = parsed) }
+                                    repository.restartServer()
+                                }
+                            ) {
+                                Text("Aplicar e Reiniciar FTP")
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Desativar otimização de bateria (Recomendado Samsung One UI)")
+                        }
+                    }
+
+                    SettingsSection("Diagnóstico — Console ao Vivo (${uiState.logs.size})") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { showLogs = !showLogs }) {
+                                Text(if (showLogs) "Ocultar Console" else "Abrir Console")
+                            }
+                            if (uiState.logs.isNotEmpty()) {
+                                OutlinedButton(onClick = {
+                                    val text = uiState.logs.take(60).joinToString("\n") { "[${it.time}] ${it.message}" }
+                                    clipboard.setText(AnnotatedString(text))
+                                    Toast.makeText(context, "Logs copiados", Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Text("Copiar")
+                                }
+                                OutlinedButton(onClick = { repository.clearLogs() }) {
+                                    Text("Limpar")
+                                }
+                            }
+                        }
+                        if (showLogs) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                uiState.logs.take(50).forEach { entry ->
+                                    Text(
+                                        "[${entry.time}] ${entry.message}",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFFCCCCCC)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsTab.DRIVE -> {
+                    SettingsSection("Sincronia com Google Drive") {
+                        Text(
+                            if (driveState.isSignedIn) "Conectado: ${driveState.connectedEmail ?: "Conta Google"}"
+                            else "Desconectado",
+                            color = if (driveState.isSignedIn) StatusGreen else StatusOrange,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+
+                        OutlinedTextField(
+                            value = driveClientIdText,
+                            onValueChange = {
+                                driveClientIdText = it
+                                repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
+                            },
+                            label = { Text("Google OAuth Android Client ID (.apps.googleusercontent.com)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(StudioCardElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Para criar o Client ID Android no Google Cloud Console (mesmo projeto):", fontSize = 11.sp, color = palette.textSecondary)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pacote: cloud.tsbp.canondrop", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Copiar",
+                                    fontSize = 11.sp,
+                                    color = CanonRed,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString("cloud.tsbp.canondrop"))
+                                        Toast.makeText(context, "Pacote copiado", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("SHA-1: $sha1", fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Copiar",
+                                    fontSize = 11.sp,
+                                    color = CanonRed,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString(sha1))
+                                        Toast.makeText(context, "SHA-1 copiado", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
+                        }
+
+                        if (driveState.authError != null) {
+                            Text(driveState.authError!!, color = StatusOrange, fontSize = 12.sp)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { repository.driveSync.startSignIn(context) },
+                                enabled = driveClientIdText.isNotBlank() && !driveState.isAuthenticating,
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (driveState.isSignedIn) "Reconectar Google" else "Conectar Conta Google")
+                            }
+                            if (driveState.isSignedIn) {
+                                OutlinedButton(onClick = { repository.driveSync.signOut() }) {
+                                    Text("Sair")
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSection("Preferências de Upload") {
+                        Text("Rede para Upload", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            DriveNetworkPolicy.entries.forEach { policy ->
+                                FilterChip(
+                                    selected = s.driveNetworkPolicy == policy,
+                                    onClick = {
+                                        repository.settings.update { it.copy(driveNetworkPolicy = policy) }
+                                        repository.driveSync.refreshNetworkStateAndProcess()
+                                    },
+                                    label = { Text(policy.shortLabel, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                        Text(s.driveNetworkPolicy.subtitle, fontSize = 11.sp, color = palette.textSecondary)
+
+                        OutlinedTextField(
+                            value = driveFolderText,
+                            onValueChange = {
+                                driveFolderText = it
+                                repository.settings.update { st -> st.copy(googleDriveFolderName = it) }
+                            },
+                            label = { Text("Pasta no Google Drive") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        ToggleRow("Criar subpasta por data (desligue p/ Lightroom Classic)", s.googleDriveOrganizeByDate) { v ->
+                            repository.settings.update { it.copy(googleDriveOrganizeByDate = v) }
+                        }
+                        ToggleRow("Apagar cópia local após confirmar no Drive", s.deleteLocalAfterDriveUpload) { v ->
+                            repository.settings.update { it.copy(deleteLocalAfterDriveUpload = v) }
+                        }
+                        ToggleRow("Também subir JPEG/HEIF/Vídeo pro Drive", s.googleDriveSyncAllFormats) { v ->
+                            repository.settings.update { it.copy(googleDriveSyncAllFormats = v) }
+                        }
+                    }
+                }
+
+                SettingsTab.THEME -> {
+                    SettingsSection("Aparência do CanonDrop") {
+                        Text(
+                            "Troque o tema em tempo real. Use L-Series OLED em estúdio ou Daylight Field para fotografar sob sol forte.",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary
+                        )
+
+                        AppTheme.entries.forEach { option ->
+                            val optPalette = paletteFor(option)
+                            val isSelected = s.appTheme == option
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { repository.settings.update { it.copy(appTheme = option) } },
+                                shape = RoundedCornerShape(14.dp),
+                                color = StudioCardElevated,
+                                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) optPalette.accent else StudioBorder)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(option.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = optPalette.accent.copy(alpha = 0.2f)
+                                                ) {
+                                                    Text(
+                                                        option.badge,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = optPalette.accent,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(option.subtitle, fontSize = 12.sp, color = palette.textSecondary)
+                                        }
+                                        Icon(
+                                            if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                            contentDescription = null,
+                                            tint = if (isSelected) optPalette.accent else palette.textSecondary
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        listOf(optPalette.background, optPalette.card, optPalette.accent, StatusGreen).forEach { swatch ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatch)
+                                                    .border(1.dp, Color.Gray.copy(alpha = 0.4f), CircleShape)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsTab.OTA -> {
+                    SettingsSection("Atualizações OTA (Sem Cabo USB)") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("CanonDrop v${otaState.currentVersion}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(
+                                    "github.com/${OtaUpdateManager.GITHUB_REPO}",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = palette.textSecondary
+                                )
+                            }
+                            if (otaState.hasUpdate) {
+                                Surface(shape = RoundedCornerShape(50), color = StatusGreen.copy(alpha = 0.2f)) {
+                                    Text(
+                                        "NOVA VERSÃO",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusGreen,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            otaState.statusMessage,
+                            fontSize = 13.sp,
+                            color = if (otaState.hasUpdate) StatusGreen else palette.textSecondary
+                        )
+
+                        if (otaState.errorMessage != null) {
+                            Text(otaState.errorMessage!!, fontSize = 12.sp, color = StatusOrange)
+                        }
+
+                        if (otaState.isDownloading) {
+                            LinearProgressIndicator(
+                                progress = { otaState.downloadProgress },
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                color = palette.accent
+                            )
+                            Text(
+                                "Baixando APK... ${(otaState.downloadProgress * 100).toInt()}%",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+
+                        Button(
+                            onClick = { repository.otaUpdater.checkForUpdates() },
+                            enabled = !otaState.isChecking && !otaState.isDownloading,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (otaState.isChecking) "Consultando GitHub..." else "Verificar Atualizações Agora")
+                        }
+                    }
+
+                    val rel = otaState.latestRelease
+                    if (rel != null) {
+                        SettingsSection("Último Release: ${rel.title} (${rel.tagName})") {
+                            if (rel.notes.isNotBlank()) {
+                                Text(rel.notes, fontSize = 12.sp, color = palette.textSecondary, lineHeight = 18.sp)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                if (rel.apkDownloadUrl != null) {
+                                    Button(
+                                        onClick = { repository.otaUpdater.downloadAndInstallApk(context) },
+                                        enabled = !otaState.isDownloading,
+                                        colors = ButtonDefaults.buttonColors(containerColor = StatusGreen, contentColor = Color.Black),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            if (otaState.hasUpdate) "Baixar e Atualizar via Wi-Fi"
+                                            else "Reinstalar APK (${rel.tagName})",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (rel.htmlUrl != null) {
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.htmlUrl)))
+                                        }
+                                    }) {
+                                        Text("GitHub")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(title: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = StudioCard),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, StudioBorder)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

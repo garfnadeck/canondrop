@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="drive_queue" path="DriveQueue/" />
+    <files-path name="local_media" path="CanonR5II/" />
+    <cache-path name="thumbs" path="Thumbnails/" />
+    <cache-path name="ota_updates" path="OtaUpdates/" />
+</paths>

@@ -1,0 +1,33 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Build artifacts & releases
+build/
+*.ipa
+*.apk
+*.aab
+*.dSYM
+*.dSYM.zip
+DerivedData/
+
+# Xcode user state
+*.xcuserdata/
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.keystore
+*.jks
+
+# Python cache
+__pycache__/
+*.pyc

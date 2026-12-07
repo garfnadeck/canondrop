@@ -1,0 +1,40 @@
+{
+  "name": "CanonDrop Official",
+  "subtitle": "Canon EOS Wireless Studio — CCAPI, FTP, Google Drive & YouTube Live",
+  "description": "Atualizações oficiais OTA do CanonDrop para iPhone (compatível com SideStore e AltStore).",
+  "identifier": "cloud.tsbp.canondrop.source",
+  "iconURL": "https://raw.githubusercontent.com/garfnadeck/canondrop/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+  "website": "https://github.com/garfnadeck/canondrop",
+  "tintColor": "#E51A2E",
+  "apps": [
+    {
+      "name": "CanonDrop",
+      "bundleIdentifier": "cloud.tsbp.canondrop",
+      "developerName": "garfnadeck",
+      "subtitle": "Live View, Auto-Sync, Google Drive & YouTube Live para Canon EOS",
+      "localizedDescription": "Receba fotos automaticamente em segundo plano da sua câmera Canon EOS (via CCAPI ou FTP), envie cRAW (.CR3) direto para o Google Drive, controle Live View com Touch AF e faça Live para o YouTube (RTMP/RTMPS).",
+      "iconURL": "https://raw.githubusercontent.com/garfnadeck/canondrop/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+      "tintColor": "#E51A2E",
+      "category": "photo-video",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "buildVersion": "2",
+          "date": "2026-12-07T16:30:00-03:00",
+          "localizedDescription": "• 4 temas selecionáveis ao vivo (L-Series OLED, Graphite Editorial, Liquid Glass Pro, Daylight Field)\n• Ajustes reorganizados em 4 abas (Câmera, Drive, Tema, OTA)\n• Live para o YouTube (RTMP/RTMPS H.264 720p30 + AAC)\n• Suporte genérico para toda a linha Canon EOS com lista de modelos suportados\n• Verificador de atualizações OTA via GitHub Releases",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.1.0/CanonDrop-v1.1.0-iOS.ipa",
+          "size": 2229234,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Usado para conectar na sua câmera Canon EOS via Wi-Fi ou Acesso Pessoal.",
+          "NSPhotoLibraryAddUsageDescription": "Salva JPEG/HEIF automaticamente na sua Fototeca.",
+          "NSMicrophoneUsageDescription": "Captura áudio do microfone durante transmissões ao vivo para o YouTube."
+        }
+      }
+    }
+  ]
+}

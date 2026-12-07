@@ -1,0 +1,441 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		054D54C26C1340550388A88C /* CameraSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F5810D66289A7B1C4A9B64 /* CameraSetupView.swift */; };
+		2428253C61BEE1C59ED23BF7 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B53F4BE59860986BBB957C8 /* AppSettings.swift */; };
+		3474C91749D98E33D7929E35 /* GalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80D4309C4BD41BF4C3E2575F /* GalleryView.swift */; };
+		40CF0F1EE70C5D6BD676569F /* FTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE2D9AEEE45A847B92B30E0 /* FTPServer.swift */; };
+		4DB49440A9C476E983D207C1 /* LiveViewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D50E4E6C7921C3345D7B707 /* LiveViewScreen.swift */; };
+		561F894A2FEE9F5448FE1EB2 /* CCAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CB7297FE51C92E9884849FC /* CCAPIClient.swift */; };
+		592A66317194BC4167726CEB /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E65C5FC058DE30463CF24A /* NetworkMonitor.swift */; };
+		665EE105152EE24F2EF9DC8D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD74225F6F285F1182A4825 /* SettingsView.swift */; };
+		83858E35DC6CF6217435C584 /* PhotoImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA37ADA13A8EE0F0CB7A0E7 /* PhotoImporter.swift */; };
+		9B42751852EB052F07DCEEBB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4E901D44CE53541AE19B9427 /* Assets.xcassets */; };
+		B1933212A948261C5B455320 /* FTPSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99104F39AB441A0378DCC71C /* FTPSession.swift */; };
+		B4C8D7B6B69F398D282BAA9C /* GoogleDriveSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3F9E28E69092335465D485 /* GoogleDriveSyncManager.swift */; };
+		C1E7CC31D6626D6BF800201C /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9662616079E3C5D866AAE9F9 /* DashboardView.swift */; };
+		CDF0CC18A9B51F5C6712DD67 /* CanonDropApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6043723E2D28C2DF802BE26 /* CanonDropApp.swift */; };
+		D2CDB264BFB046047B897322 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FB806F23B2460212B2DB75 /* TransferManager.swift */; };
+		E6CF004823AD7445889B3FFB /* GoogleDriveSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819DEF690DF6C931EF2F6822 /* GoogleDriveSetupView.swift */; };
+		E963E807AB3878827EF09234 /* OTAUpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F7326FE9254B1503323C079 /* OTAUpdateManager.swift */; };
+		EAD27AA4FF6DC7B715BD6920 /* BackgroundKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887F4813D3D7C0B832FD108A /* BackgroundKeeper.swift */; };
+		EE6F54BC8953AAC560278812 /* FolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD6C0C7BC39D2ED0AE289E62 /* FolderPicker.swift */; };
+		EF16C49BC171871A05A72E9F /* YouTubeLiveStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3957DF91B964E6814B1824B /* YouTubeLiveStreamer.swift */; };
+		F1407D19A72DFA2D8091465F /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC3BE614038035B4320912C0 /* KeychainStore.swift */; };
+		F230CAAAA10A2783C1158DA9 /* LogConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4790405BBCA57894DB7C5A44 /* LogConsoleView.swift */; };
+		F3B2AE5ECB14CBBFC11D5930 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62741ADD3B4BD822B450EEC /* ContentView.swift */; };
+		FD5CAB7E15EB0C048AEE9EEF /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DEBE9E3417D962152179D86 /* AppTheme.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1B53F4BE59860986BBB957C8 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		28ECA474A8415BBB2DF1F2D7 /* CanonDrop.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CanonDrop.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2CB7297FE51C92E9884849FC /* CCAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CCAPIClient.swift; sourceTree = "<group>"; };
+		3DEBE9E3417D962152179D86 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
+		4790405BBCA57894DB7C5A44 /* LogConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogConsoleView.swift; sourceTree = "<group>"; };
+		4D50E4E6C7921C3345D7B707 /* LiveViewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveViewScreen.swift; sourceTree = "<group>"; };
+		4E901D44CE53541AE19B9427 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4F7326FE9254B1503323C079 /* OTAUpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OTAUpdateManager.swift; sourceTree = "<group>"; };
+		72FB806F23B2460212B2DB75 /* TransferManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferManager.swift; sourceTree = "<group>"; };
+		80D4309C4BD41BF4C3E2575F /* GalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryView.swift; sourceTree = "<group>"; };
+		819DEF690DF6C931EF2F6822 /* GoogleDriveSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDriveSetupView.swift; sourceTree = "<group>"; };
+		887F4813D3D7C0B832FD108A /* BackgroundKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundKeeper.swift; sourceTree = "<group>"; };
+		9662616079E3C5D866AAE9F9 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		99104F39AB441A0378DCC71C /* FTPSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPSession.swift; sourceTree = "<group>"; };
+		9AD74225F6F285F1182A4825 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		9C3F9E28E69092335465D485 /* GoogleDriveSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDriveSyncManager.swift; sourceTree = "<group>"; };
+		A62741ADD3B4BD822B450EEC /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		AC3BE614038035B4320912C0 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		BAA37ADA13A8EE0F0CB7A0E7 /* PhotoImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoImporter.swift; sourceTree = "<group>"; };
+		C7E65C5FC058DE30463CF24A /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
+		CD6C0C7BC39D2ED0AE289E62 /* FolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderPicker.swift; sourceTree = "<group>"; };
+		D6043723E2D28C2DF802BE26 /* CanonDropApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanonDropApp.swift; sourceTree = "<group>"; };
+		DBE2D9AEEE45A847B92B30E0 /* FTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPServer.swift; sourceTree = "<group>"; };
+		F3957DF91B964E6814B1824B /* YouTubeLiveStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeLiveStreamer.swift; sourceTree = "<group>"; };
+		F6F5810D66289A7B1C4A9B64 /* CameraSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSetupView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		29E13D711197CF896C6C445E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				28ECA474A8415BBB2DF1F2D7 /* CanonDrop.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		38CC2510377785691CE6B28E /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				4E901D44CE53541AE19B9427 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		85239917169F32FA05B91B0F /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F6F5810D66289A7B1C4A9B64 /* CameraSetupView.swift */,
+				A62741ADD3B4BD822B450EEC /* ContentView.swift */,
+				9662616079E3C5D866AAE9F9 /* DashboardView.swift */,
+				CD6C0C7BC39D2ED0AE289E62 /* FolderPicker.swift */,
+				80D4309C4BD41BF4C3E2575F /* GalleryView.swift */,
+				819DEF690DF6C931EF2F6822 /* GoogleDriveSetupView.swift */,
+				4D50E4E6C7921C3345D7B707 /* LiveViewScreen.swift */,
+				4790405BBCA57894DB7C5A44 /* LogConsoleView.swift */,
+				9AD74225F6F285F1182A4825 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A8C736840F56987A08AE4E33 = {
+			isa = PBXGroup;
+			children = (
+				38CC2510377785691CE6B28E /* Resources */,
+				E29B102FDBE4F3E20CEE566A /* Sources */,
+				29E13D711197CF896C6C445E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C4670436EECDAB01A14315AC /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				3DEBE9E3417D962152179D86 /* AppTheme.swift */,
+				887F4813D3D7C0B832FD108A /* BackgroundKeeper.swift */,
+				2CB7297FE51C92E9884849FC /* CCAPIClient.swift */,
+				DBE2D9AEEE45A847B92B30E0 /* FTPServer.swift */,
+				99104F39AB441A0378DCC71C /* FTPSession.swift */,
+				9C3F9E28E69092335465D485 /* GoogleDriveSyncManager.swift */,
+				AC3BE614038035B4320912C0 /* KeychainStore.swift */,
+				C7E65C5FC058DE30463CF24A /* NetworkMonitor.swift */,
+				4F7326FE9254B1503323C079 /* OTAUpdateManager.swift */,
+				BAA37ADA13A8EE0F0CB7A0E7 /* PhotoImporter.swift */,
+				72FB806F23B2460212B2DB75 /* TransferManager.swift */,
+				F3957DF91B964E6814B1824B /* YouTubeLiveStreamer.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		C502B087E78A4AD5A09C02FC /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1B53F4BE59860986BBB957C8 /* AppSettings.swift */,
+				D6043723E2D28C2DF802BE26 /* CanonDropApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		E29B102FDBE4F3E20CEE566A /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				C502B087E78A4AD5A09C02FC /* App */,
+				C4670436EECDAB01A14315AC /* Core */,
+				85239917169F32FA05B91B0F /* Views */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E493E64E0EF01B13B66591F /* CanonDrop */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D3FB8AE9FC30E810DFD28A93 /* Build configuration list for PBXNativeTarget "CanonDrop" */;
+			buildPhases = (
+				8EE7DD6D43B0093C7AB8882D /* Sources */,
+				DA5D03214EAC21BC5724C9F9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CanonDrop;
+			packageProductDependencies = (
+			);
+			productName = CanonDrop;
+			productReference = 28ECA474A8415BBB2DF1F2D7 /* CanonDrop.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3376253CDC23064B1718AB78 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0E493E64E0EF01B13B66591F = {
+						DevelopmentTeam = 57LQNS6H75;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = AD9B0DCF800CCD642EBC08CE /* Build configuration list for PBXProject "CanonDrop" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = A8C736840F56987A08AE4E33;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 29E13D711197CF896C6C445E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0E493E64E0EF01B13B66591F /* CanonDrop */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DA5D03214EAC21BC5724C9F9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9B42751852EB052F07DCEEBB /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		8EE7DD6D43B0093C7AB8882D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2428253C61BEE1C59ED23BF7 /* AppSettings.swift in Sources */,
+				FD5CAB7E15EB0C048AEE9EEF /* AppTheme.swift in Sources */,
+				EAD27AA4FF6DC7B715BD6920 /* BackgroundKeeper.swift in Sources */,
+				561F894A2FEE9F5448FE1EB2 /* CCAPIClient.swift in Sources */,
+				054D54C26C1340550388A88C /* CameraSetupView.swift in Sources */,
+				CDF0CC18A9B51F5C6712DD67 /* CanonDropApp.swift in Sources */,
+				F3B2AE5ECB14CBBFC11D5930 /* ContentView.swift in Sources */,
+				C1E7CC31D6626D6BF800201C /* DashboardView.swift in Sources */,
+				40CF0F1EE70C5D6BD676569F /* FTPServer.swift in Sources */,
+				B1933212A948261C5B455320 /* FTPSession.swift in Sources */,
+				EE6F54BC8953AAC560278812 /* FolderPicker.swift in Sources */,
+				3474C91749D98E33D7929E35 /* GalleryView.swift in Sources */,
+				E6CF004823AD7445889B3FFB /* GoogleDriveSetupView.swift in Sources */,
+				B4C8D7B6B69F398D282BAA9C /* GoogleDriveSyncManager.swift in Sources */,
+				F1407D19A72DFA2D8091465F /* KeychainStore.swift in Sources */,
+				4DB49440A9C476E983D207C1 /* LiveViewScreen.swift in Sources */,
+				F230CAAAA10A2783C1158DA9 /* LogConsoleView.swift in Sources */,
+				592A66317194BC4167726CEB /* NetworkMonitor.swift in Sources */,
+				E963E807AB3878827EF09234 /* OTAUpdateManager.swift in Sources */,
+				83858E35DC6CF6217435C584 /* PhotoImporter.swift in Sources */,
+				665EE105152EE24F2EF9DC8D /* SettingsView.swift in Sources */,
+				D2CDB264BFB046047B897322 /* TransferManager.swift in Sources */,
+				EF16C49BC171871A05A72E9F /* YouTubeLiveStreamer.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		6DE558F0111EDCB0BE601E6D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 2;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 57LQNS6H75;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		7F4A1EC2BE5FB9CFF3F85C1A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 2;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 57LQNS6H75;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		AD94F835C291AF16A627754B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cloud.tsbp.canondrop;
+				PRODUCT_NAME = CanonDrop;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FF3F5F9D44B5432F30B304BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cloud.tsbp.canondrop;
+				PRODUCT_NAME = CanonDrop;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AD9B0DCF800CCD642EBC08CE /* Build configuration list for PBXProject "CanonDrop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6DE558F0111EDCB0BE601E6D /* Debug */,
+				7F4A1EC2BE5FB9CFF3F85C1A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D3FB8AE9FC30E810DFD28A93 /* Build configuration list for PBXNativeTarget "CanonDrop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AD94F835C291AF16A627754B /* Debug */,
+				FF3F5F9D44B5432F30B304BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 3376253CDC23064B1718AB78 /* Project object */;
+}
