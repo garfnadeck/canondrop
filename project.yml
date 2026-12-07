@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
-    MARKETING_VERSION: "1.2.1"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.2.2"
+    CURRENT_PROJECT_VERSION: "8"
     DEVELOPMENT_TEAM: "57LQNS6H75"
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: NO
@@ -33,3 +33,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         SWIFT_STRICT_CONCURRENCY: minimal
+    postCompileScripts:
+      - name: "Bundle OAuth Secrets"
+        basedOnDependencyAnalysis: false
+        script: |
+          python3 "${SRCROOT}/scripts/bundle_ios_secrets.py" "${SRCROOT}/secrets.properties" "${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/oauth_config.dat"

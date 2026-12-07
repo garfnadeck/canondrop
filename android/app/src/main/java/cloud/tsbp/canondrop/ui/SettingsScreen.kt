@@ -73,15 +73,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.tsbp.canondrop.core.FtpServer
 import cloud.tsbp.canondrop.core.OtaUpdateManager
 import cloud.tsbp.canondrop.core.TransferRepository
-import cloud.tsbp.canondrop.data.AppSettings
 import cloud.tsbp.canondrop.data.AppTheme
 import cloud.tsbp.canondrop.data.DriveNetworkPolicy
+import cloud.tsbp.canondrop.data.OAuthConfig
 import cloud.tsbp.canondrop.data.RawDestination
 import cloud.tsbp.canondrop.data.SaveDestination
 import cloud.tsbp.canondrop.ui.theme.CanonRed
@@ -125,6 +126,7 @@ fun SettingsScreen(repository: TransferRepository) {
     var showLogs by remember { mutableStateOf(false) }
     var showDriveFaq by remember { mutableStateOf(false) }
     var showAdvancedDriveClientId by remember { mutableStateOf(false) }
+    var showAdvancedAdobeClientId by remember { mutableStateOf(false) }
     var showLrFaq by remember { mutableStateOf(false) }
 
     val sha1 = remember { repository.driveSync.getAppSigningSha1() }
@@ -502,12 +504,10 @@ fun SettingsScreen(repository: TransferRepository) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    val effectiveId = driveClientIdText.trim().ifBlank { AppSettings.DEFAULT_GOOGLE_CLIENT_ID }
-                                    driveClientIdText = effectiveId
-                                    repository.settings.update { st -> st.copy(googleClientId = effectiveId) }
+                                    repository.settings.update { st -> st.copy(googleClientId = driveClientIdText.trim()) }
                                     repository.driveSync.startSignIn(context)
                                 },
-                                enabled = !driveState.isAuthenticating,
+                                enabled = s.effectiveGoogleClientId.isNotBlank() && !driveState.isAuthenticating,
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -538,8 +538,8 @@ fun SettingsScreen(repository: TransferRepository) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                if (showAdvancedDriveClientId) "Ocultar opções avançadas (Client ID)"
-                                else "Avançado: usar Client ID personalizado (já vem pronto)",
+                                if (showAdvancedDriveClientId) "Ocultar opções avançadas"
+                                else "Avançado: usar credencial Google personalizada",
                                 fontSize = 11.sp,
                                 color = palette.textSecondary,
                                 modifier = Modifier.weight(1f)
@@ -553,6 +553,15 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
 
                         if (showAdvancedDriveClientId) {
+                            Text(
+                                if (OAuthConfig.hasBuiltInGoogleClientId)
+                                    "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
+                                else
+                                    "Cole um Android Client ID (.apps.googleusercontent.com) do seu projeto Google Cloud.",
+                                fontSize = 11.sp,
+                                color = palette.textSecondary
+                            )
+
                             OutlinedTextField(
                                 value = driveClientIdText,
                                 onValueChange = {
@@ -560,8 +569,9 @@ fun SettingsScreen(repository: TransferRepository) {
                                     repository.driveSync.resetAuthState()
                                     repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
                                 },
-                                label = { Text("Google OAuth Android Client ID (.apps.googleusercontent.com)") },
+                                label = { Text("Opcional: substituir Google Client ID") },
                                 singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
                                 trailingIcon = {
                                     if (driveClientIdText.isNotEmpty()) {
                                         IconButton(onClick = {
@@ -576,17 +586,17 @@ fun SettingsScreen(repository: TransferRepository) {
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            if (driveClientIdText.trim() != AppSettings.DEFAULT_GOOGLE_CLIENT_ID) {
+                            if (driveClientIdText.isNotBlank() && OAuthConfig.hasBuiltInGoogleClientId) {
                                 OutlinedButton(
                                     onClick = {
-                                        driveClientIdText = AppSettings.DEFAULT_GOOGLE_CLIENT_ID
+                                        driveClientIdText = ""
                                         repository.driveSync.resetAuthState()
-                                        repository.settings.update { st -> st.copy(googleClientId = AppSettings.DEFAULT_GOOGLE_CLIENT_ID) }
-                                        Toast.makeText(context, "Client ID oficial restaurado!", Toast.LENGTH_SHORT).show()
+                                        repository.settings.update { st -> st.copy(googleClientId = "") }
+                                        Toast.makeText(context, "Voltando para credencial oficial!", Toast.LENGTH_SHORT).show()
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Restaurar Client ID oficial do CanonDrop")
+                                    Text("Voltar para credencial oficial")
                                 }
                             }
 
@@ -823,79 +833,6 @@ fun SettingsScreen(repository: TransferRepository) {
                             }
                         }
 
-                        OutlinedTextField(
-                            value = adobeClientIdText,
-                            onValueChange = {
-                                adobeClientIdText = it
-                                repository.lightroomSync.resetAuthState()
-                                repository.settings.update { st -> st.copy(adobeClientId = it.trim()) }
-                            },
-                            label = { Text("Adobe Client ID (API Key)") },
-                            singleLine = true,
-                            trailingIcon = {
-                                if (adobeClientIdText.isNotEmpty()) {
-                                    IconButton(onClick = {
-                                        adobeClientIdText = ""
-                                        repository.lightroomSync.resetAuthState()
-                                        repository.settings.update { st -> st.copy(adobeClientId = "") }
-                                    }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Adobe Client ID")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = adobeClientSecretText,
-                            onValueChange = {
-                                adobeClientSecretText = it
-                                repository.settings.update { st -> st.copy(adobeClientSecret = it.trim()) }
-                            },
-                            label = { Text("Client Secret (opcional p/ Native PKCE)") },
-                            singleLine = true,
-                            trailingIcon = {
-                                if (adobeClientSecretText.isNotEmpty()) {
-                                    IconButton(onClick = {
-                                        adobeClientSecretText = ""
-                                        repository.settings.update { st -> st.copy(adobeClientSecret = "") }
-                                    }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Client Secret")
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(StudioCardElevated)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Redirect URI para cadastrar no Adobe Developer Console:", fontSize = 11.sp, color = palette.textSecondary)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "cloud.tsbp.canondrop:/lightroomredirect",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    "Copiar",
-                                    fontSize = 11.sp,
-                                    color = CanonRed,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable {
-                                        clipboard.setText(AnnotatedString("cloud.tsbp.canondrop:/lightroomredirect"))
-                                        Toast.makeText(context, "Redirect URI copiado", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                            }
-                        }
-
                         if (lrState.authError != null) {
                             Text(lrState.authError!!, color = StatusOrange, fontSize = 12.sp)
                         }
@@ -911,7 +848,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                     }
                                     repository.lightroomSync.startSignIn(context)
                                 },
-                                enabled = adobeClientIdText.trim().isNotBlank() && !lrState.isAuthenticating,
+                                enabled = s.effectiveAdobeClientId.isNotBlank() && !lrState.isAuthenticating,
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -919,7 +856,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                     when {
                                         lrState.isAuthenticating -> "Aguardando Adobe..."
                                         lrState.isSignedIn -> "Reconectar Adobe"
-                                        else -> "Conectar Conta Adobe"
+                                        else -> "Conectar Conta Adobe Lightroom"
                                     }
                                 )
                             }
@@ -930,6 +867,129 @@ fun SettingsScreen(repository: TransferRepository) {
                             } else if (lrState.isSignedIn) {
                                 OutlinedButton(onClick = { repository.lightroomSync.signOut() }) {
                                     Text("Sair")
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAdvancedAdobeClientId = !showAdvancedAdobeClientId }
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (showAdvancedAdobeClientId) "Ocultar opções avançadas"
+                                else "Avançado: usar credencial Adobe personalizada",
+                                fontSize = 11.sp,
+                                color = palette.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (showAdvancedAdobeClientId) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        if (showAdvancedAdobeClientId) {
+                            Text(
+                                if (OAuthConfig.hasBuiltInAdobeClientId)
+                                    "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
+                                else
+                                    "Informe um Adobe Client ID criado no Adobe Developer Console.",
+                                fontSize = 11.sp,
+                                color = palette.textSecondary
+                            )
+
+                            OutlinedTextField(
+                                value = adobeClientIdText,
+                                onValueChange = {
+                                    adobeClientIdText = it
+                                    repository.lightroomSync.resetAuthState()
+                                    repository.settings.update { st -> st.copy(adobeClientId = it.trim()) }
+                                },
+                                label = { Text("Opcional: substituir Adobe Client ID") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    if (adobeClientIdText.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            adobeClientIdText = ""
+                                            repository.lightroomSync.resetAuthState()
+                                            repository.settings.update { st -> st.copy(adobeClientId = "") }
+                                        }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Limpar Adobe Client ID")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = adobeClientSecretText,
+                                onValueChange = {
+                                    adobeClientSecretText = it
+                                    repository.settings.update { st -> st.copy(adobeClientSecret = it.trim()) }
+                                },
+                                label = { Text("Client Secret (opcional p/ Native PKCE)") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    if (adobeClientSecretText.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            adobeClientSecretText = ""
+                                            repository.settings.update { st -> st.copy(adobeClientSecret = "") }
+                                        }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Limpar Client Secret")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if ((adobeClientIdText.isNotBlank() || adobeClientSecretText.isNotBlank()) && OAuthConfig.hasBuiltInAdobeClientId) {
+                                OutlinedButton(
+                                    onClick = {
+                                        adobeClientIdText = ""
+                                        adobeClientSecretText = ""
+                                        repository.lightroomSync.resetAuthState()
+                                        repository.settings.update { st -> st.copy(adobeClientId = "", adobeClientSecret = "") }
+                                        Toast.makeText(context, "Voltando para credencial oficial!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Voltar para credencial oficial")
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioCardElevated)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Redirect URI (Adobe Developer Console):", fontSize = 11.sp, color = palette.textSecondary)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "cloud.tsbp.canondrop:/lightroomredirect",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "Copiar",
+                                        fontSize = 11.sp,
+                                        color = CanonRed,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            clipboard.setText(AnnotatedString("cloud.tsbp.canondrop:/lightroomredirect"))
+                                            Toast.makeText(context, "Redirect URI copiado", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
                                 }
                             }
                         }

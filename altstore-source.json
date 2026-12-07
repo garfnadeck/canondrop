@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.2",
+          "buildVersion": "8",
+          "date": "2026-12-07T19:43:00-03:00",
+          "localizedDescription": "• Adobe Lightroom Cloud e Google Drive prontos para conectar em 1 toque (iOS + Android)\n• Credenciais OAuth centralizadas no build (secrets.properties fora do Git), ofuscadas no binário e totalmente ocultas na interface do app",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.2/CanonDrop-v1.2.2-iOS.ipa",
+          "size": 2367245,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.1",
           "buildVersion": "7",
           "date": "2026-12-07T19:36:00-03:00",

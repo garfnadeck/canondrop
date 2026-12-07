@@ -105,7 +105,7 @@ class LightroomSyncManager(
     // MARK: - Adobe IMS OAuth 2.0 PKCE
 
     fun startSignIn(activityContext: Context) {
-        val clientId = settings.current.adobeClientId.trim()
+        val clientId = settings.current.effectiveAdobeClientId
         if (clientId.isEmpty()) {
             _state.update { it.copy(authError = "Informe o Adobe Client ID (API Key) do Adobe Developer Console.") }
             return
@@ -167,7 +167,7 @@ class LightroomSyncManager(
 
         val code = uri.getQueryParameter("code")
         val verifier = pendingCodeVerifier
-        val clientId = pendingClientId ?: settings.current.adobeClientId.trim()
+        val clientId = pendingClientId ?: settings.current.effectiveAdobeClientId
         if (code.isNullOrBlank() || verifier.isNullOrBlank() || clientId.isEmpty()) {
             _state.update { it.copy(isAuthenticating = false, authError = "Retorno OAuth Adobe incompleto.") }
             return
@@ -227,7 +227,7 @@ class LightroomSyncManager(
             "code_verifier" to verifier,
             "redirect_uri" to redirectUri
         )
-        val secret = settings.current.adobeClientSecret.trim()
+        val secret = settings.current.effectiveAdobeClientSecret
         if (secret.isNotEmpty()) {
             params["client_secret"] = secret
         }
@@ -243,7 +243,7 @@ class LightroomSyncManager(
         }
 
         val refresh = prefs.getString("refresh_token", null)
-        val clientId = settings.current.adobeClientId.trim()
+        val clientId = settings.current.effectiveAdobeClientId
         if (refresh.isNullOrBlank() || clientId.isEmpty()) {
             throw IllegalStateException("Sessão Adobe expirada. Conecte sua conta novamente.")
         }
@@ -253,7 +253,7 @@ class LightroomSyncManager(
             "client_id" to clientId,
             "refresh_token" to refresh
         )
-        val secret = settings.current.adobeClientSecret.trim()
+        val secret = settings.current.effectiveAdobeClientSecret
         if (secret.isNotEmpty()) {
             params["client_secret"] = secret
         }
@@ -344,7 +344,7 @@ class LightroomSyncManager(
 
     private fun verifyAccountAndCatalog() {
         val token = validAccessToken()
-        val apiKey = settings.current.adobeClientId.trim()
+        val apiKey = settings.current.effectiveAdobeClientId
 
         // 1. Account check
         val (accCode, accBody) = httpJsonRequest("GET", "https://lr.adobe.io/v2/account", token, apiKey)
@@ -524,7 +524,7 @@ class LightroomSyncManager(
         onProgress: (Float) -> Unit
     ) {
         val token = validAccessToken()
-        val apiKey = settings.current.adobeClientId.trim()
+        val apiKey = settings.current.effectiveAdobeClientId
         var cid = prefs.getString("catalog_id", null)
         if (cid.isNullOrBlank()) {
             verifyAccountAndCatalog()

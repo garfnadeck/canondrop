@@ -225,11 +225,14 @@ final class AppSettings {
         didSet { defaults.set(keepScreenAwakeWhenOpen, forKey: "keepScreenAwakeWhenOpen") }
     }
 
-    // Google Drive Direct Sync Settings
-    static let defaultGoogleClientID = "15263514791-ecl6b5j3lqdp9f2fp7bnv4ei17l8molt.apps.googleusercontent.com"
-
+    // Google Drive Direct Sync Settings (optional custom override; built-in official key stays hidden in OAuthConfig)
     var googleClientID: String {
         didSet { defaults.set(googleClientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "googleClientID") }
+    }
+
+    var effectiveGoogleClientID: String {
+        let custom = googleClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? OAuthConfig.builtInGoogleClientID : custom
     }
 
     var googleDriveFolderName: String {
@@ -304,13 +307,23 @@ final class AppSettings {
         didSet { defaults.set(appTheme.rawValue, forKey: "appTheme") }
     }
 
-    // Adobe Lightroom Cloud API Settings
+    // Adobe Lightroom Cloud API Settings (optional custom override; built-in official key stays hidden in OAuthConfig)
     var adobeClientId: String {
         didSet { defaults.set(adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "adobeClientId") }
     }
 
     var adobeClientSecret: String {
         didSet { defaults.set(adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "adobeClientSecret") }
+    }
+
+    var effectiveAdobeClientID: String {
+        let custom = adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? OAuthConfig.builtInAdobeClientID : custom
+    }
+
+    var effectiveAdobeClientSecret: String {
+        let custom = adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? OAuthConfig.builtInAdobeClientSecret : custom
     }
 
     var lightroomAlbumName: String {
@@ -340,7 +353,13 @@ final class AppSettings {
         self.keepScreenAwakeWhenOpen = defaults.object(forKey: "keepScreenAwakeWhenOpen") as? Bool ?? false
 
         let savedGoogleClientID = (defaults.string(forKey: "googleClientID") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        self.googleClientID = savedGoogleClientID.isEmpty ? Self.defaultGoogleClientID : savedGoogleClientID
+        // Clear any legacy saved value that matches the official built-in key so it never shows in UI
+        if !OAuthConfig.builtInGoogleClientID.isEmpty && savedGoogleClientID == OAuthConfig.builtInGoogleClientID {
+            defaults.removeObject(forKey: "googleClientID")
+            self.googleClientID = ""
+        } else {
+            self.googleClientID = savedGoogleClientID
+        }
         self.googleDriveFolderName = defaults.string(forKey: "googleDriveFolderName") ?? "CanonDrop"
         self.googleDriveOrganizeByDate = defaults.object(forKey: "googleDriveOrganizeByDate") as? Bool ?? true
         self.googleDriveSyncAllFormats = defaults.object(forKey: "googleDriveSyncAllFormats") as? Bool ?? false
@@ -364,7 +383,13 @@ final class AppSettings {
         self.rtmpBitrateKbps = savedBitrate > 0 ? savedBitrate : 2500
         self.appTheme = AppTheme(rawValue: defaults.string(forKey: "appTheme") ?? "") ?? .lSeriesOled
 
-        self.adobeClientId = defaults.string(forKey: "adobeClientId") ?? ""
+        let savedAdobeId = (defaults.string(forKey: "adobeClientId") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !OAuthConfig.builtInAdobeClientID.isEmpty && savedAdobeId == OAuthConfig.builtInAdobeClientID {
+            defaults.removeObject(forKey: "adobeClientId")
+            self.adobeClientId = ""
+        } else {
+            self.adobeClientId = savedAdobeId
+        }
         self.adobeClientSecret = defaults.string(forKey: "adobeClientSecret") ?? ""
         self.lightroomAlbumName = defaults.string(forKey: "lightroomAlbumName") ?? "CanonDrop"
         self.lightroomSyncAllFormats = defaults.object(forKey: "lightroomSyncAllFormats") as? Bool ?? false

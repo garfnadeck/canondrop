@@ -1,3 +1,5 @@
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -13,6 +15,30 @@ val keystoreProps = Properties().apply {
     }
 }
 
+val oauthSecretsFile = rootProject.file("../secrets.properties")
+val oauthSecretsProps = Properties().apply {
+    if (oauthSecretsFile.exists()) {
+        oauthSecretsFile.inputStream().use { load(it) }
+    }
+}
+
+fun buildObfuscatedOAuthBlob(): String {
+    fun esc(v: String): String = v.replace("\\", "\\\\").replace("\"", "\\\"")
+    val googleAndroid = oauthSecretsProps.getProperty("GOOGLE_ANDROID_CLIENT_ID", "").trim()
+    val adobeId = oauthSecretsProps.getProperty("ADOBE_LIGHTROOM_CLIENT_ID", "").trim()
+    val adobeSecret = oauthSecretsProps.getProperty("ADOBE_LIGHTROOM_CLIENT_SECRET", "").trim()
+    val json = "{\"google_android_client_id\":\"${esc(googleAndroid)}\",\"adobe_lightroom_client_id\":\"${esc(adobeId)}\",\"adobe_lightroom_client_secret\":\"${esc(adobeSecret)}\"}"
+    val raw = json.toByteArray(Charsets.UTF_8)
+    val pad = ByteArray(32).also { SecureRandom().nextBytes(it) }
+    val out = ByteArray(4 + pad.size + raw.size)
+    "CD01".toByteArray(Charsets.US_ASCII).copyInto(out, 0)
+    pad.copyInto(out, 4)
+    for (i in raw.indices) {
+        out[36 + i] = (raw[i].toInt() xor pad[i % pad.size].toInt()).toByte()
+    }
+    return Base64.getEncoder().encodeToString(out)
+}
+
 android {
     namespace = "cloud.tsbp.canondrop"
     compileSdk = 35
@@ -21,8 +47,9 @@ android {
         applicationId = "cloud.tsbp.canondrop"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.2.1"
+        versionCode = 9
+        versionName = "1.2.2"
+        buildConfigField("String", "OAUTH_CONFIG_BLOB", "\"${buildObfuscatedOAuthBlob()}\"")
     }
 
     signingConfigs {
@@ -60,6 +87,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

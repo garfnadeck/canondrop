@@ -53,7 +53,7 @@ data class SettingsState(
     val acceptVideo: Boolean = true,
     val autoOpenTetherPreview: Boolean = true,
     val keepScreenOnWhenOpen: Boolean = false,
-    val googleClientId: String = AppSettings.DEFAULT_GOOGLE_CLIENT_ID,
+    val googleClientId: String = "",
     val googleDriveFolderName: String = "CanonDrop",
     val googleDriveOrganizeByDate: Boolean = false,
     val googleDriveSyncAllFormats: Boolean = false,
@@ -76,6 +76,15 @@ data class SettingsState(
     val lightroomAlbumName: String = "CanonDrop",
     val lightroomSyncAllFormats: Boolean = false
 ) {
+    val effectiveGoogleClientId: String
+        get() = googleClientId.trim().ifBlank { OAuthConfig.builtInGoogleClientId }
+
+    val effectiveAdobeClientId: String
+        get() = adobeClientId.trim().ifBlank { OAuthConfig.builtInAdobeClientId }
+
+    val effectiveAdobeClientSecret: String
+        get() = adobeClientSecret.trim().ifBlank { OAuthConfig.builtInAdobeClientSecret }
+
     fun shouldAccept(filename: String): Boolean {
         val ext = filename.substringAfterLast('.', "").lowercase()
         return when (ext) {
@@ -88,10 +97,6 @@ data class SettingsState(
 }
 
 class AppSettings(context: Context) {
-    companion object {
-        const val DEFAULT_GOOGLE_CLIENT_ID = "15263514791-igkomf8vcs485sntsa1o07t3ap6k4pg0.apps.googleusercontent.com"
-    }
-
     private val prefs: SharedPreferences =
         context.getSharedPreferences("canondrop_prefs", Context.MODE_PRIVATE)
 
@@ -117,8 +122,12 @@ class AppSettings(context: Context) {
             acceptVideo = prefs.getBoolean("acceptVideo", true),
             autoOpenTetherPreview = prefs.getBoolean("autoOpenTetherPreview", true),
             keepScreenOnWhenOpen = prefs.getBoolean("keepScreenOnWhenOpen", false),
-            googleClientId = prefs.getString("googleClientId", null)?.trim().takeUnless { it.isNullOrEmpty() }
-                ?: DEFAULT_GOOGLE_CLIENT_ID,
+            googleClientId = prefs.getString("googleClientId", "")?.trim().orEmpty().let { saved ->
+                if (OAuthConfig.hasBuiltInGoogleClientId && saved == OAuthConfig.builtInGoogleClientId) {
+                    prefs.edit().remove("googleClientId").apply()
+                    ""
+                } else saved
+            },
             googleDriveFolderName = prefs.getString("googleDriveFolderName", "CanonDrop") ?: "CanonDrop",
             googleDriveOrganizeByDate = prefs.getBoolean("googleDriveOrganizeByDate", false),
             googleDriveSyncAllFormats = prefs.getBoolean("googleDriveSyncAllFormats", false),
@@ -138,7 +147,12 @@ class AppSettings(context: Context) {
             rtmpBitrateKbps = prefs.getInt("rtmpBitrateKbps", 2500).coerceIn(800, 8000),
             appTheme = AppTheme.entries.firstOrNull { it.key == prefs.getString("appTheme", null) }
                 ?: AppTheme.L_SERIES_OLED,
-            adobeClientId = prefs.getString("adobeClientId", "") ?: "",
+            adobeClientId = prefs.getString("adobeClientId", "")?.trim().orEmpty().let { saved ->
+                if (OAuthConfig.hasBuiltInAdobeClientId && saved == OAuthConfig.builtInAdobeClientId) {
+                    prefs.edit().remove("adobeClientId").apply()
+                    ""
+                } else saved
+            },
             adobeClientSecret = prefs.getString("adobeClientSecret", "") ?: "",
             lightroomAlbumName = prefs.getString("lightroomAlbumName", "CanonDrop") ?: "CanonDrop",
             lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false)

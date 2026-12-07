@@ -92,9 +92,9 @@ final class LightroomSyncManager: NSObject {
     // MARK: - Adobe IMS OAuth 2.0 PKCE
 
     func signIn() async {
-        let clientId = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientId = settings.effectiveAdobeClientID
         guard !clientId.isEmpty else {
-            authError = "Informe o Adobe Client ID (API Key) criado no Adobe Developer Console."
+            authError = "Credencial Adobe Lightroom não configurada."
             return
         }
 
@@ -196,7 +196,7 @@ final class LightroomSyncManager: NSObject {
             "code_verifier": verifier,
             "redirect_uri": redirectURI
         ]
-        let secret = settings.adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = settings.effectiveAdobeClientSecret
         if !secret.isEmpty {
             params["client_secret"] = secret
         }
@@ -218,13 +218,13 @@ final class LightroomSyncManager: NSObject {
             ])
         }
 
-        let clientId = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientId = settings.effectiveAdobeClientID
         var params = [
             "grant_type": "refresh_token",
             "client_id": clientId,
             "refresh_token": refresh
         ]
-        let secret = settings.adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = settings.effectiveAdobeClientSecret
         if !secret.isEmpty {
             params["client_secret"] = secret
         }
@@ -287,7 +287,7 @@ final class LightroomSyncManager: NSObject {
 
     private func verifyAccountAndCatalog() async throws {
         let token = try await validAccessToken()
-        let apiKey = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = settings.effectiveAdobeClientID
 
         // 1. Verify active Lightroom subscription
         var accReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/account")!)
@@ -462,7 +462,7 @@ final class LightroomSyncManager: NSObject {
 
     private func uploadAssetToLightroom(fileURL: URL, originalFilename: String) async throws {
         let token = try await validAccessToken()
-        let apiKey = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = settings.effectiveAdobeClientID
         if catalogId == nil {
             try await verifyAccountAndCatalog()
         }

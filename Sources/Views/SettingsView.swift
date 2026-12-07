@@ -394,9 +394,6 @@ struct SettingsView: View {
 
                 if !drive.isSignedIn {
                     Button {
-                        if settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            settings.googleClientID = AppSettings.defaultGoogleClientID
-                        }
                         drive.signIn()
                     } label: {
                         HStack {
@@ -411,7 +408,7 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(drive.isAuthenticating)
+                    .disabled(drive.isAuthenticating || settings.effectiveGoogleClientID.isEmpty)
 
                     if let authError = drive.authError {
                         Text(authError)
@@ -604,7 +601,7 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(lr.isAuthenticating || settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(lr.isAuthenticating || settings.effectiveAdobeClientID.isEmpty)
                 }
             } header: {
                 Text("Adobe Lightroom Cloud (API v2)")
@@ -669,45 +666,55 @@ struct SettingsView: View {
             }
 
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Adobe Client ID (API Key)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    TextField("Cole o Client ID do Adobe Developer Console", text: $settings.adobeClientId)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.caption.monospaced())
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Client Secret (opcional — só se exigido pelo app Adobe)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    SecureField("Opcional para OAuth Native PKCE", text: $settings.adobeClientSecret)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.caption.monospaced())
-                }
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Redirect URI para cadastrar na Adobe")
+                DisclosureGroup("Avançado: credencial Adobe personalizada") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(OAuthConfig.hasBuiltInAdobeClientID
+                             ? "Usando credencial oficial do CanonDrop (oculta por segurança). Deixe em branco para manter o padrão oficial."
+                             : "Informe um Adobe Client ID criado no Adobe Developer Console.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                        Text("cloud.tsbp.canondrop:/lightroomredirect")
-                            .font(.caption.monospaced().weight(.semibold))
+
+                        SecureField("Opcional: substituir Adobe Client ID", text: $settings.adobeClientId)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+
+                        SecureField("Client Secret (opcional p/ PKCE)", text: $settings.adobeClientSecret)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+
+                        if !settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           !settings.adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("Voltar para credencial oficial") {
+                                settings.adobeClientId = ""
+                                settings.adobeClientSecret = ""
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Redirect URI (Adobe Console)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Text("cloud.tsbp.canondrop:/lightroomredirect")
+                                    .font(.caption2.monospaced().weight(.semibold))
+                            }
+                            Spacer()
+                            Button {
+                                UIPasteboard.general.string = "cloud.tsbp.canondrop:/lightroomredirect"
+                                showCopied("Redirect URI")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     }
-                    Spacer()
-                    Button {
-                        UIPasteboard.general.string = "cloud.tsbp.canondrop:/lightroomredirect"
-                        showCopied("Redirect URI")
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .buttonStyle(.borderless)
+                    .padding(.vertical, 4)
                 }
             } header: {
-                Text("Credenciais Adobe Developer Console")
+                Text("Avançado (Opcional)")
             }
 
             Section {

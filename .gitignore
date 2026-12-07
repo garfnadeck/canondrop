@@ -29,6 +29,8 @@ android/.idea/
 *.jks
 keystore.properties
 android/keystore.properties
+secrets.properties
+oauth_config.dat
 
 # Python cache
 __pycache__/

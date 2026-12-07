@@ -16,6 +16,7 @@
 		592A66317194BC4167726CEB /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E65C5FC058DE30463CF24A /* NetworkMonitor.swift */; };
 		665EE105152EE24F2EF9DC8D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD74225F6F285F1182A4825 /* SettingsView.swift */; };
 		83858E35DC6CF6217435C584 /* PhotoImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA37ADA13A8EE0F0CB7A0E7 /* PhotoImporter.swift */; };
+		8DDEC07A044096A6D3446D2C /* OAuthConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 082386F79AB05006A5A9355E /* OAuthConfig.swift */; };
 		9B42751852EB052F07DCEEBB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4E901D44CE53541AE19B9427 /* Assets.xcassets */; };
 		B1933212A948261C5B455320 /* FTPSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99104F39AB441A0378DCC71C /* FTPSession.swift */; };
 		B4C8D7B6B69F398D282BAA9C /* GoogleDriveSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3F9E28E69092335465D485 /* GoogleDriveSyncManager.swift */; };
@@ -35,6 +36,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		082386F79AB05006A5A9355E /* OAuthConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthConfig.swift; sourceTree = "<group>"; };
 		1B53F4BE59860986BBB957C8 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		28ECA474A8415BBB2DF1F2D7 /* CanonDrop.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CanonDrop.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2CB7297FE51C92E9884849FC /* CCAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CCAPIClient.swift; sourceTree = "<group>"; };
@@ -130,6 +132,7 @@
 			children = (
 				1B53F4BE59860986BBB957C8 /* AppSettings.swift */,
 				D6043723E2D28C2DF802BE26 /* CanonDropApp.swift */,
+				082386F79AB05006A5A9355E /* OAuthConfig.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -152,6 +155,7 @@
 			buildConfigurationList = D3FB8AE9FC30E810DFD28A93 /* Build configuration list for PBXNativeTarget "CanonDrop" */;
 			buildPhases = (
 				8EE7DD6D43B0093C7AB8882D /* Sources */,
+				A107E1BA0C70EF0F99AE3A5D /* Bundle OAuth Secrets */,
 				DA5D03214EAC21BC5724C9F9 /* Resources */,
 			);
 			buildRules = (
@@ -210,6 +214,28 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		A107E1BA0C70EF0F99AE3A5D /* Bundle OAuth Secrets */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle OAuth Secrets";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"${SRCROOT}/scripts/bundle_ios_secrets.py\" \"${SRCROOT}/secrets.properties\" \"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/oauth_config.dat\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		8EE7DD6D43B0093C7AB8882D /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -234,6 +260,7 @@
 				4DB49440A9C476E983D207C1 /* LiveViewScreen.swift in Sources */,
 				F230CAAAA10A2783C1158DA9 /* LogConsoleView.swift in Sources */,
 				592A66317194BC4167726CEB /* NetworkMonitor.swift in Sources */,
+				8DDEC07A044096A6D3446D2C /* OAuthConfig.swift in Sources */,
 				E963E807AB3878827EF09234 /* OTAUpdateManager.swift in Sources */,
 				83858E35DC6CF6217435C584 /* PhotoImporter.swift in Sources */,
 				665EE105152EE24F2EF9DC8D /* SettingsView.swift in Sources */,
@@ -280,7 +307,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 57LQNS6H75;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -301,7 +328,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -350,7 +377,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 57LQNS6H75;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -365,7 +392,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

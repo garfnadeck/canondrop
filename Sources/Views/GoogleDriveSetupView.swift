@@ -105,9 +105,6 @@ struct GoogleDriveSetupView: View {
                 }
 
                 Button {
-                    if settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        settings.googleClientID = AppSettings.defaultGoogleClientID
-                    }
                     drive.signIn()
                 } label: {
                     HStack {
@@ -122,20 +119,22 @@ struct GoogleDriveSetupView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(drive.isAuthenticating)
+                .disabled(drive.isAuthenticating || settings.effectiveGoogleClientID.isEmpty)
 
-                DisclosureGroup("Avançado: Client ID personalizado", isExpanded: $showAdvancedClientID) {
+                DisclosureGroup("Avançado: credencial Google personalizada", isExpanded: $showAdvancedClientID) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("O CanonDrop já vem pronto com o Client ID oficial embutido. Só altere se quiser usar seu próprio projeto Google Cloud.")
+                        Text(OAuthConfig.hasBuiltInGoogleClientID
+                             ? "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
+                             : "Cole um iOS Client ID (.apps.googleusercontent.com) do seu projeto Google Cloud.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                        TextField("123456789-abc....apps.googleusercontent.com", text: $settings.googleClientID)
+                        SecureField("Opcional: substituir Client ID oficial", text: $settings.googleClientID)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .font(.caption.monospaced())
-                        if settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines) != AppSettings.defaultGoogleClientID {
-                            Button("Restaurar Client ID oficial") {
-                                settings.googleClientID = AppSettings.defaultGoogleClientID
+                        if !settings.googleClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("Voltar para credencial oficial") {
+                                settings.googleClientID = ""
                             }
                             .font(.caption.weight(.semibold))
                         }
