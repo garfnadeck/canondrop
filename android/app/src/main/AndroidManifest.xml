@@ -36,14 +36,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Google OAuth2 PKCE redirect callback -->
+            <!-- Google OAuth2 PKCE redirect callback (matches both single-slash :/oauth2redirect and ://oauth2redirect) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="oauth2redirect"
-                    android:scheme="cloud.tsbp.canondrop" />
+                <data android:scheme="cloud.tsbp.canondrop" />
             </intent-filter>
         </activity>
 

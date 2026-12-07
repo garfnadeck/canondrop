@@ -77,7 +77,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOAuthIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "cloud.tsbp.canondrop" && data.host == "oauth2redirect") {
+        val isOAuthCallback = data.scheme == "cloud.tsbp.canondrop" &&
+            (data.host == "oauth2redirect" || data.path?.startsWith("/oauth2redirect") == true)
+        if (isOAuthCallback) {
             handledRedirectOnThisResume = true
             (application as CanonDropApp).repository.driveSync.handleOAuthRedirect(data)
         }
