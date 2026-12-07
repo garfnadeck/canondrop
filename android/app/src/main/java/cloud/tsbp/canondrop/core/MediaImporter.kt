@@ -60,6 +60,8 @@ data class TransferredItem(
     val mediaStoreUri: String?,
     val queuedForGoogleDrive: Boolean = false,
     val uploadedToGoogleDrive: Boolean = false,
+    val queuedForLightroom: Boolean = false,
+    val uploadedToLightroom: Boolean = false,
     val errorMessage: String? = null
 ) {
     val speedMBps: Double
@@ -74,7 +76,8 @@ class MediaImporter(private val context: Context) {
     suspend fun importFile(
         completed: FtpCompletedFile,
         settings: SettingsState,
-        enqueueToDrive: suspend (File, String, Long) -> File?
+        enqueueToDrive: suspend (File, String, Long) -> File?,
+        enqueueToLightroom: suspend (File, String, Long) -> File?
     ): TransferredItem = withContext(Dispatchers.IO) {
         val format = MediaFormat.detect(completed.filename)
         val previewPath = generatePreview(completed.tempFile, format)
@@ -82,6 +85,7 @@ class MediaImporter(private val context: Context) {
         var localFilePath: String? = null
         var mediaStoreUri: String? = null
         var queuedDrive = false
+        var queuedLr = false
         val labels = mutableListOf<String>()
         var errorMsg: String? = null
 
@@ -95,6 +99,16 @@ class MediaImporter(private val context: Context) {
                         labels.add("Google Drive")
                     } else {
                         errorMsg = "Falha ao enfileirar no Google Drive"
+                    }
+                }
+                RawDestination.ADOBE_LIGHTROOM -> {
+                    val queued = enqueueToLightroom(completed.tempFile, completed.filename, completed.byteCount)
+                    if (queued != null) {
+                        localFilePath = queued.absolutePath
+                        queuedLr = true
+                        labels.add("Adobe Lightroom")
+                    } else {
+                        errorMsg = "Falha ao enfileirar no Adobe Lightroom"
                     }
                 }
                 RawDestination.EXTERNAL_FOLDER -> {
@@ -163,6 +177,14 @@ class MediaImporter(private val context: Context) {
                     labels.add("Google Drive")
                 }
             }
+
+            if (settings.lightroomSyncAllFormats) {
+                val queued = enqueueToLightroom(completed.tempFile, completed.filename, completed.byteCount)
+                if (queued != null) {
+                    queuedLr = true
+                    labels.add("Adobe Lightroom")
+                }
+            }
         }
 
         completed.tempFile.delete()
@@ -177,6 +199,7 @@ class MediaImporter(private val context: Context) {
             previewImagePath = previewPath,
             mediaStoreUri = mediaStoreUri,
             queuedForGoogleDrive = queuedDrive,
+            queuedForLightroom = queuedLr,
             errorMessage = errorMsg
         )
     }

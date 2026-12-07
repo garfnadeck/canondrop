@@ -34,6 +34,12 @@
 
 ---
 
+## Documentação e Links
+
+- 📖 **[Guia Completo de Uso (GUIA_DE_USO.md)](GUIA_DE_USO.md)**
+- 🌐 **Site Oficial:** https://garfnadeck.github.io/canondrop/
+- 🔒 **Política de Privacidade:** https://garfnadeck.github.io/canondrop/privacy.html
+
 ## Downloads (Releases)
 
 Baixe os instaladores prontos na aba **[Releases](https://github.com/garfnadeck/canondrop/releases)**:

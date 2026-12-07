@@ -27,6 +27,7 @@ enum SaveDestination: String, CaseIterable, Identifiable {
 
 enum RAWDestination: String, CaseIterable, Identifiable {
     case googleDrive = "google_drive"
+    case adobeLightroom = "adobe_lightroom"
     case externalFolder = "external_folder"
     case localQueueOnly = "local_queue"
     case followGeneral = "follow_general"
@@ -36,6 +37,7 @@ enum RAWDestination: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .googleDrive: return "Google Drive (Upload Automático)"
+        case .adobeLightroom: return "Adobe Lightroom Cloud (API Oficial)"
         case .externalFolder: return "Pasta Externa (Arquivos / iCloud / Drive)"
         case .localQueueOnly: return "Fila Local (Enviar pro Lightroom)"
         case .followGeneral: return "Mesmo destino das fotos"
@@ -46,6 +48,8 @@ enum RAWDestination: String, CaseIterable, Identifiable {
         switch self {
         case .googleDrive:
             return "Envia cRAW (.CR3) direto para o Google Drive em 2º plano sem passar pelo Fotos/iCloud."
+        case .adobeLightroom:
+            return "Envia cRAW (.CR3) direto para o seu catálogo e álbum no Adobe Lightroom Cloud."
         case .externalFolder:
             return "Salva cada cRAW direto na pasta que você escolher no app Arquivos (ex.: iCloud Drive ou Google Drive)."
         case .localQueueOnly:
@@ -298,6 +302,23 @@ final class AppSettings {
         didSet { defaults.set(appTheme.rawValue, forKey: "appTheme") }
     }
 
+    // Adobe Lightroom Cloud API Settings
+    var adobeClientId: String {
+        didSet { defaults.set(adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "adobeClientId") }
+    }
+
+    var adobeClientSecret: String {
+        didSet { defaults.set(adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "adobeClientSecret") }
+    }
+
+    var lightroomAlbumName: String {
+        didSet { defaults.set(lightroomAlbumName, forKey: "lightroomAlbumName") }
+    }
+
+    var lightroomSyncAllFormats: Bool {
+        didSet { defaults.set(lightroomSyncAllFormats, forKey: "lightroomSyncAllFormats") }
+    }
+
     init() {
         self.autoStartServer = defaults.object(forKey: "autoStartServer") as? Bool ?? true
         let savedPort = defaults.integer(forKey: "ftpPort")
@@ -339,6 +360,11 @@ final class AppSettings {
         let savedBitrate = defaults.integer(forKey: "rtmpBitrateKbps")
         self.rtmpBitrateKbps = savedBitrate > 0 ? savedBitrate : 2500
         self.appTheme = AppTheme(rawValue: defaults.string(forKey: "appTheme") ?? "") ?? .lSeriesOled
+
+        self.adobeClientId = defaults.string(forKey: "adobeClientId") ?? ""
+        self.adobeClientSecret = defaults.string(forKey: "adobeClientSecret") ?? ""
+        self.lightroomAlbumName = defaults.string(forKey: "lightroomAlbumName") ?? "CanonDrop"
+        self.lightroomSyncAllFormats = defaults.object(forKey: "lightroomSyncAllFormats") as? Bool ?? false
     }
 
     func shouldAccept(filename: String) -> Bool {

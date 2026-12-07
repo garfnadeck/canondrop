@@ -51,6 +51,13 @@ class TransferRepository(private val appContext: Context) {
         onLog = ::appendLog,
         onEntryUploaded = ::markItemUploaded
     )
+    val lightroomSync = LightroomSyncManager(
+        context = appContext,
+        settings = settings,
+        networkMonitor = networkMonitor,
+        onLog = ::appendLog,
+        onEntryUploaded = ::markItemLightroomUploaded
+    )
     val ccapi = CcapiClient(
         settings = settings,
         stagingDir = File(appContext.cacheDir, "FtpStaging"),
@@ -105,6 +112,7 @@ class TransferRepository(private val appContext: Context) {
     init {
         networkMonitor.onNetworkChanged = {
             driveSync.refreshNetworkStateAndProcess()
+            lightroomSync.refreshNetworkStateAndProcess()
         }
         networkMonitor.start()
 
@@ -149,6 +157,7 @@ class TransferRepository(private val appContext: Context) {
     internal fun startServerInternal() {
         ftpServer.start()
         driveSync.processQueueIfPossible()
+        lightroomSync.processQueueIfPossible()
     }
 
     internal fun stopServerInternal() {
@@ -192,6 +201,9 @@ class TransferRepository(private val appContext: Context) {
             settings = currentSettings,
             enqueueToDrive = { file, name, bytes ->
                 driveSync.enqueueFile(file, name, bytes)
+            },
+            enqueueToLightroom = { file, name, bytes ->
+                lightroomSync.enqueueFile(file, name, bytes)
             }
         )
 
@@ -217,6 +229,19 @@ class TransferRepository(private val appContext: Context) {
                 if (!marked && item.filename == filename && item.queuedForGoogleDrive && !item.uploadedToGoogleDrive) {
                     marked = true
                     item.copy(uploadedToGoogleDrive = true)
+                } else item
+            }
+            st.copy(items = updated)
+        }
+    }
+
+    private fun markItemLightroomUploaded(filename: String) {
+        _uiState.update { st ->
+            var marked = false
+            val updated = st.items.map { item ->
+                if (!marked && item.filename == filename && item.queuedForLightroom && !item.uploadedToLightroom) {
+                    marked = true
+                    item.copy(uploadedToLightroom = true)
                 } else item
             }
             st.copy(items = updated)

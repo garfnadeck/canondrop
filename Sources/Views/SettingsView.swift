@@ -4,6 +4,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
     case network = "Rede"
     case camera = "Câmera"
     case drive = "Drive"
+    case lightroom = "Lightroom"
     case theme = "Tema"
     case ota = "OTA"
 
@@ -14,6 +15,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         case .network: return "wifi"
         case .camera: return "camera.fill"
         case .drive: return "icloud.and.arrow.up.fill"
+        case .lightroom: return "sparkles"
         case .theme: return "paintpalette.fill"
         case .ota: return "arrow.down.circle.fill"
         }
@@ -82,6 +84,8 @@ struct SettingsView: View {
                         cameraSettingsTab
                     case .drive:
                         driveSettingsTab
+                    case .lightroom:
+                        lightroomSettingsTab
                     case .theme:
                         themeSettingsTab
                     case .ota:
@@ -490,6 +494,222 @@ struct SettingsView: View {
                 }
             } header: {
                 Text("FAQ — Autorizar API do Google Drive")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(theme.background)
+    }
+
+    // MARK: - Tab 4: Adobe Lightroom Cloud API v2
+
+    private var lightroomSettingsTab: some View {
+        @Bindable var settings = manager.settings
+        let lr = manager.lightroomSync
+        let theme = settings.appTheme
+
+        return Form {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: lr.isSignedIn ? "checkmark.seal.fill" : "sparkles")
+                        .font(.title2)
+                        .foregroundStyle(lr.isSignedIn ? .cyan : .orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(lr.isSignedIn ? "Adobe Lightroom Conectado" : "Adobe Lightroom Desconectado")
+                            .font(.subheadline.weight(.semibold))
+                        Text(lr.isSignedIn
+                             ? (lr.connectedAccountName ?? "Catálogo sincronizado na nuvem Adobe")
+                             : "Envie cRAW (.CR3) e fotos direto para seu catálogo do Lightroom Cloud.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                if lr.isUploading, let filename = lr.activeUploadFilename {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Subindo \(filename)")
+                                .font(.caption)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(Int(lr.activeUploadProgress * 100))%")
+                                .font(.caption.monospacedDigit().weight(.bold))
+                        }
+                        ProgressView(value: lr.activeUploadProgress)
+                            .tint(.cyan)
+                    }
+                }
+
+                if let err = lr.authError {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
+                if lr.isSignedIn {
+                    if lr.pendingCount > 0 {
+                        Button {
+                            lr.retryFailedAndProcess(forceNetwork: true)
+                        } label: {
+                            Label("Enviar \(lr.pendingCount) arquivo(s) na fila agora", systemImage: "arrow.up.circle.fill")
+                        }
+                    }
+
+                    Button(role: .destructive) {
+                        lr.signOut()
+                    } label: {
+                        Label("Desconectar Conta Adobe", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                } else {
+                    Button {
+                        Task { await lr.signIn() }
+                    } label: {
+                        HStack {
+                            if lr.isAuthenticating {
+                                ProgressView().tint(.white)
+                                Text("Conectando à Adobe...")
+                            } else {
+                                Image(systemName: "person.badge.key.fill")
+                                Text("Conectar Conta Adobe Lightroom")
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(lr.isAuthenticating || settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            } header: {
+                Text("Adobe Lightroom Cloud (API v2)")
+            } footer: {
+                Text("As fotos aparecem automaticamente no Lightroom Mobile, Lightroom Web e Lightroom Classic (Sync) na sua conta Creative Cloud.")
+            }
+
+            if !lr.completedRecords.isEmpty {
+                Section {
+                    ForEach(lr.completedRecords.prefix(5)) { rec in
+                        HStack {
+                            Image(systemName: "checkmark.icloud.fill")
+                                .foregroundStyle(.cyan)
+                                .font(.caption)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rec.filename)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                if !rec.albumName.isEmpty {
+                                    Text("Álbum: \(rec.albumName)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Text("\(ByteCountFormatter.string(fromByteCount: Int64(rec.byteCount), countStyle: .file)) • \(rec.uploadedAt.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Últimos Enviados ao Lightroom (\(lr.uploadedCountThisSession))")
+                }
+            }
+
+            Section {
+                HStack {
+                    Text("Álbum no Lightroom")
+                    Spacer()
+                    TextField("CanonDrop", text: $settings.lightroomAlbumName)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(.secondary)
+                }
+
+                Toggle("Enviar também JPEG/HEIF além do RAW", isOn: $settings.lightroomSyncAllFormats)
+
+                if settings.rawDestination != .adobeLightroom {
+                    Button {
+                        settings.rawDestination = .adobeLightroom
+                    } label: {
+                        Label("Definir Lightroom como destino dos cRAW (.CR3)", systemImage: "arrow.right.circle.fill")
+                    }
+                } else {
+                    Label("cRAW (.CR3) configurado para ir direto ao Lightroom", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.cyan)
+                }
+            } header: {
+                Text("Preferências do Catálogo")
+            } footer: {
+                Text("Deixe o Álbum em branco para enviar para 'Todas as Fotos' sem criar álbum. Política de rede (Wi-Fi/5G) segue a aba Drive.")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Adobe Client ID (API Key)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    TextField("Cole o Client ID do Adobe Developer Console", text: $settings.adobeClientId)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.caption.monospaced())
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Client Secret (opcional — só se exigido pelo app Adobe)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    SecureField("Opcional para OAuth Native PKCE", text: $settings.adobeClientSecret)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.caption.monospaced())
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Redirect URI para cadastrar na Adobe")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text("cloud.tsbp.canondrop:/lightroomredirect")
+                            .font(.caption.monospaced().weight(.semibold))
+                    }
+                    Spacer()
+                    Button {
+                        UIPasteboard.general.string = "cloud.tsbp.canondrop:/lightroomredirect"
+                        showCopied("Redirect URI")
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            } header: {
+                Text("Credenciais Adobe Developer Console")
+            }
+
+            Section {
+                DisclosureGroup("Como obter o Adobe Client ID (Lightroom API)") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("""
+                        1. Acesse developer.adobe.com/console e faça login com sua conta Adobe Creative Cloud.
+                        2. Crie um novo projeto → "+ Add API" → escolha "Lightroom Services" (ou solicite acesso Lightroom API se necessário).
+                        3. Em OAuth, escolha "OAuth Native App" (com PKCE):
+                           • Default Redirect URI: cloud.tsbp.canondrop:/lightroomredirect
+                           • Redirect URI Pattern: cloud\\.tsbp\\.canondrop:/lightroomredirect
+                        4. Copie o Client ID (API Key) gerado e cole no campo acima.
+                        5. Toque em "Conectar Conta Adobe Lightroom" e autorize.
+                        """)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(3)
+
+                        if let adobeURL = URL(string: "https://developer.adobe.com/console") {
+                            Button("Abrir Adobe Developer Console") {
+                                openURL(adobeURL)
+                            }
+                            .buttonStyle(.bordered)
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            } header: {
+                Text("FAQ — Autorizar API do Lightroom")
             }
         }
         .scrollContentBackground(.hidden)

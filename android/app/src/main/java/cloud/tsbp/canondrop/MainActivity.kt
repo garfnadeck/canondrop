@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
         repo.networkMonitor.refresh()
         if (!handledRedirectOnThisResume) {
             repo.driveSync.onAppResumedWithoutRedirect()
+            repo.lightroomSync.onAppResumedWithoutRedirect()
         }
         handledRedirectOnThisResume = false
     }
@@ -77,11 +78,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOAuthIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        val isOAuthCallback = data.scheme == "cloud.tsbp.canondrop" &&
-            (data.host == "oauth2redirect" || data.path?.startsWith("/oauth2redirect") == true)
-        if (isOAuthCallback) {
+        if (data.scheme != "cloud.tsbp.canondrop") return
+
+        val isGoogleCallback = data.host == "oauth2redirect" || data.path?.startsWith("/oauth2redirect") == true
+        val isLightroomCallback = data.host == "lightroomredirect" || data.path?.startsWith("/lightroomredirect") == true
+
+        if (isGoogleCallback) {
             handledRedirectOnThisResume = true
             (application as CanonDropApp).repository.driveSync.handleOAuthRedirect(data)
+        } else if (isLightroomCallback) {
+            handledRedirectOnThisResume = true
+            (application as CanonDropApp).repository.lightroomSync.handleOAuthRedirect(data)
         }
     }
 }

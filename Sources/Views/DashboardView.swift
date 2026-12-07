@@ -20,6 +20,10 @@ struct DashboardView: View {
                         compactDriveActivityBanner
                     }
 
+                    if manager.lightroomSync.isUploading || manager.lightroomSync.pendingCount > 0 {
+                        compactLightroomActivityBanner
+                    }
+
                     statsRowCard
 
                     if !manager.transferredItems.isEmpty {
@@ -543,6 +547,49 @@ struct DashboardView: View {
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.green.opacity(0.3), lineWidth: 1))
     }
 
+    // MARK: - Compact Lightroom Activity Banner (only shown while uploading / queued)
+
+    private var compactLightroomActivityBanner: some View {
+        let lr = manager.lightroomSync
+        return VStack(alignment: .leading, spacing: 8) {
+            if lr.isUploading, let filename = lr.activeUploadFilename {
+                HStack {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(.cyan)
+                    Text("Enviando \(filename) ao Lightroom")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.primaryText)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(Int(lr.activeUploadProgress * 100))%")
+                        .font(.caption.monospacedDigit().weight(.bold))
+                        .foregroundStyle(.cyan)
+                }
+                ProgressView(value: lr.activeUploadProgress)
+                    .tint(.cyan)
+            } else if lr.pendingCount > 0 {
+                HStack {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(.orange)
+                    Text(lr.waitingForNetworkReason != nil
+                         ? "\(lr.waitingForNetworkReason!) • \(lr.pendingCount) na fila LR"
+                         : "\(lr.pendingCount) arquivo(s) na fila do Lightroom")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.primaryText)
+                    Spacer()
+                    Button("Enviar") {
+                        lr.retryFailedAndProcess(forceNetwork: true)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(14)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.cyan.opacity(0.35), lineWidth: 1))
+    }
+
     // MARK: - Stats Row
 
     private var statsRowCard: some View {
@@ -614,6 +661,9 @@ struct DashboardView: View {
                     if item.errorMessage != nil {
                         Image(systemName: "exclamationmark.circle.fill")
                             .foregroundStyle(.orange)
+                    } else if item.queuedForLightroom {
+                        Image(systemName: item.uploadedToLightroom ? "checkmark.icloud.fill" : "sparkles")
+                            .foregroundStyle(item.uploadedToLightroom ? .cyan : .orange)
                     } else if item.queuedForGoogleDrive {
                         Image(systemName: item.uploadedToGoogleDrive ? "checkmark.icloud.fill" : "icloud.and.arrow.up")
                             .foregroundStyle(item.uploadedToGoogleDrive ? .green : .cyan)

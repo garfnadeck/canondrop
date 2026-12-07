@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.tsbp.canondrop.core.FtpServer
+import cloud.tsbp.canondrop.core.LightroomSyncState
 import cloud.tsbp.canondrop.core.MediaFormat
 import cloud.tsbp.canondrop.core.TransferRepository
 import cloud.tsbp.canondrop.core.TransferredItem
@@ -83,6 +85,7 @@ fun DashboardScreen(
 ) {
     val uiState by repository.uiState.collectAsStateWithLifecycle()
     val driveState by repository.driveSync.state.collectAsStateWithLifecycle()
+    val lrState by repository.lightroomSync.state.collectAsStateWithLifecycle()
     val config = LocalConfiguration.current
     val isTwoPane = config.screenWidthDp >= 900
     var zoomItem by remember { mutableStateOf<TransferredItem?>(null) }
@@ -113,6 +116,9 @@ fun DashboardScreen(
                 }
                 if (driveState.isUploading || driveState.pendingCount > 0) {
                     DriveSyncCard(repository, uiState, driveState, onOpenSettings = { onNavigate(AppTab.SETTINGS) })
+                }
+                if (lrState.isUploading || lrState.pendingCount > 0) {
+                    LightroomSyncBannerCard(repository, lrState)
                 }
                 StatsStrip(uiState)
             }
@@ -150,6 +156,9 @@ fun DashboardScreen(
             }
             if (driveState.isUploading || driveState.pendingCount > 0) {
                 DriveSyncCard(repository, uiState, driveState, onOpenSettings = { onNavigate(AppTab.SETTINGS) })
+            }
+            if (lrState.isUploading || lrState.pendingCount > 0) {
+                LightroomSyncBannerCard(repository, lrState)
             }
             StatsStrip(uiState)
             if (uiState.latestTetherItem != null) {
@@ -589,6 +598,10 @@ private fun RecentListCard(
                             Text("${item.formattedSize} • ${item.destinationLabel}", fontSize = 11.sp, color = Color(0xFF9A9AA6))
                         }
                         when {
+                            item.queuedForLightroom && item.uploadedToLightroom ->
+                                Icon(Icons.Default.CloudDone, contentDescription = null, tint = StatusCyan, modifier = Modifier.size(20.dp))
+                            item.queuedForLightroom ->
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = StatusOrange, modifier = Modifier.size(20.dp))
                             item.queuedForGoogleDrive && item.uploadedToGoogleDrive ->
                                 Icon(Icons.Default.CloudDone, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(20.dp))
                             item.queuedForGoogleDrive ->
@@ -620,5 +633,62 @@ fun FormatChip(format: MediaFormat) {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
+    }
+}
+
+@Composable
+private fun LightroomSyncBannerCard(
+    repository: TransferRepository,
+    lrState: LightroomSyncState
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = StudioCard),
+        border = BorderStroke(1.dp, StatusCyan.copy(alpha = 0.35f))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (lrState.isUploading && lrState.activeFilename != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = StatusCyan, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Enviando ${lrState.activeFilename} ao Lightroom",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${(lrState.activeProgress * 100).toInt()}%",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusCyan
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { lrState.activeProgress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = StatusCyan
+                )
+            } else if (lrState.pendingCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = StatusOrange, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (lrState.waitingForNetworkReason != null)
+                            "${lrState.waitingForNetworkReason} • ${lrState.pendingCount} na fila LR"
+                        else
+                            "${lrState.pendingCount} arquivo(s) na fila do Lightroom",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = { repository.lightroomSync.retryFailedAndProcess(forceNetwork = true) }) {
+                        Text("Enviar", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
     }
 }

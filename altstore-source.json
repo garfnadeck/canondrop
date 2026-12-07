@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.0",
+          "buildVersion": "6",
+          "date": "2026-12-07T18:45:00-03:00",
+          "localizedDescription": "• Integração nativa com Adobe Lightroom Cloud API v2 (OAuth2 PKCE + envio direto de cRAW .CR3/JPEG para seu catálogo e álbum no Lightroom)\n• Nova aba Ajustes → Lightroom com fila offline, progresso em tempo real e FAQ do Adobe Developer Console\n• APK Android Release assinado com chave definitiva (SHA-1 fixo para Google Cloud Produção e OTA contínuo)\n• Site oficial e Política de Privacidade no GitHub Pages + Manual completo (GUIA_DE_USO.md)",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.0/CanonDrop-v1.2.0-iOS.ipa",
+          "size": 2354316,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.1.3",
           "buildVersion": "5",
           "date": "2026-12-07T18:01:00-03:00",

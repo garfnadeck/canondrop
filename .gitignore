@@ -27,6 +27,8 @@ android/local.properties
 android/.idea/
 *.keystore
 *.jks
+keystore.properties
+android/keystore.properties
 
 # Python cache
 __pycache__/

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CanonDrop — Wireless Studio for Canon EOS (iOS &amp; Android)</title>
+  <meta name="description" content="Receba fotos em segundo plano da sua câmera Canon EOS (CCAPI e FTP), envie cRAW direto pro Google Drive ou Adobe Lightroom, use Live View com Touch AF e transmita ao vivo para o YouTube." />
+  <style>
+    :root {
+      --bg: #07070a;
+      --card: #121218;
+      --border: #252530;
+      --text: #f5f5f8;
+      --muted: #9a9aa8;
+      --accent: #e51a2e;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 48px 20px 64px; }
+    .badge {
+      display: inline-block;
+      background: rgba(229, 26, 46, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(229, 26, 46, 0.4);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.1; margin-bottom: 16px; }
+    .lead { color: var(--muted); font-size: 17px; max-width: 680px; margin-bottom: 28px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 44px; }
+    .btn {
+      display: inline-block;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 14px;
+      text-decoration: none;
+      transition: opacity 0.15s ease;
+    }
+    .btn:hover { opacity: 0.88; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+      margin-bottom: 40px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+    }
+    .card h2 { font-size: 16px; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+    .compat {
+      background: var(--card);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+      border-radius: 18px;
+      padding: 22px;
+      margin-bottom: 40px;
+    }
+    .compat h2 { color: var(--green); font-size: 17px; margin-bottom: 10px; }
+    .compat ul { list-style: none; display: grid; gap: 8px; font-size: 14px; color: var(--muted); }
+    .compat strong { color: var(--text); }
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    footer a { color: var(--text); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="badge">CanonDrop • iOS &amp; Android</div>
+    <h1>Estúdio sem fio completo para câmeras Canon EOS.</h1>
+    <p class="lead">
+      Transfira fotos em segundo plano via CCAPI ou FTP, envie arquivos cRAW (<code>.CR3</code>) automaticamente para o
+      <strong>Google Drive</strong> ou <strong>Adobe Lightroom Cloud</strong>, monitore com Live View + Touch AF e faça
+      <strong>Live para o YouTube (RTMP/RTMPS)</strong> — tudo 100% nativo e open-source.
+    </p>
+
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/garfnadeck/canondrop/releases/latest">Baixar APK (Android) &amp; IPA (iOS)</a>
+      <a class="btn btn-secondary" href="https://github.com/garfnadeck/canondrop/blob/main/GUIA_DE_USO.md">Manual de Uso</a>
+      <a class="btn btn-secondary" href="https://github.com/garfnadeck/canondrop">Código-Fonte no GitHub</a>
+      <a class="btn btn-secondary" href="privacy.html">Política de Privacidade</a>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Auto-Sync em 2º Plano</h2>
+        <p>Receba JPEG/HEIF na Galeria e envie cRAW (.CR3) direto para a nuvem mesmo com a tela bloqueada.</p>
+      </div>
+      <div class="card">
+        <h2>Adobe Lightroom &amp; Google Drive</h2>
+        <p>Envio automático para o catálogo na nuvem do Adobe Lightroom ou para o Google Drive (pronto para o Auto Import do Lightroom Classic).</p>
+      </div>
+      <div class="card">
+        <h2>Live View + Touch AF + YouTube Live</h2>
+        <p>Monitor fluido em tempo real, foco por toque (dedo ou S Pen), controle de Tv/Av/ISO/EV e transmissão limpa para o YouTube Studio.</p>
+      </div>
+      <div class="card">
+        <h2>4 Temas + Updates OTA</h2>
+        <p>Alterne entre L-Series OLED, Graphite Editorial, Liquid Glass Pro e Daylight Field (sol forte), com atualizações via GitHub Releases.</p>
+      </div>
+    </div>
+
+    <div class="compat">
+      <h2>Câmeras Canon EOS Suportadas</h2>
+      <ul>
+        <li><strong>CCAPI Nativo:</strong> EOS R1, R5 Mark II, R6 Mark II, R3, R7, R8, R10, R50, R50 V, PowerShot V1.</li>
+        <li><strong>CCAPI via Activation Tool (USB):</strong> EOS R5, R6, RP, 1D X Mark III, 90D, M6 Mark II, PowerShot G7 X Mark III / G5 X Mark II / SX70 HS.</li>
+        <li><strong>FTP Universal:</strong> Todas as Canon EOS com Wi-Fi FTP ou transmissor WFT e câmeras com cliente FTP padrão.</li>
+      </ul>
+    </div>
+
+    <footer>
+      <span>CanonDrop • Open-Source (cloud.tsbp.canondrop)</span>
+      <div style="display:flex; gap:18px;">
+        <a href="privacy.html">Política de Privacidade / Privacy Policy</a>
+        <a href="https://github.com/garfnadeck/canondrop">GitHub</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

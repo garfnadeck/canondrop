@@ -24,6 +24,7 @@ final class TransferManager {
     let backgroundKeeper = BackgroundKeeper()
     let photoImporter = PhotoImporter()
     let driveSync: GoogleDriveSyncManager
+    let lightroomSync: LightroomSyncManager
     let ccapi: CCAPIClient
     let youtubeLive = YouTubeLiveStreamer()
     let otaUpdater = OTAUpdateManager()
@@ -50,6 +51,7 @@ final class TransferManager {
         let stagingDir = caches.appendingPathComponent("FTPStaging", isDirectory: true)
 
         self.driveSync = GoogleDriveSyncManager(settings: settings, networkMonitor: networkMonitor)
+        self.lightroomSync = LightroomSyncManager(settings: settings, networkMonitor: networkMonitor)
         self.ccapi = CCAPIClient(settings: settings, stagingDirectory: stagingDir)
 
         self.ftpServer = FTPServer(
@@ -76,6 +78,7 @@ final class TransferManager {
         }
 
         driveSync.processQueueIfPossible()
+        lightroomSync.processQueueIfPossible()
     }
 
     private func setupCallbacks() {
@@ -84,6 +87,10 @@ final class TransferManager {
         }
 
         driveSync.onLog = { [weak self] msg in
+            Task { @MainActor in self?.appendLog(msg) }
+        }
+
+        lightroomSync.onLog = { [weak self] msg in
             Task { @MainActor in self?.appendLog(msg) }
         }
 
@@ -133,6 +140,15 @@ final class TransferManager {
             }
         }
 
+        lightroomSync.onEntryUploaded = { [weak self] filename in
+            Task { @MainActor in
+                guard let self else { return }
+                if let idx = self.transferredItems.firstIndex(where: { $0.filename == filename && $0.queuedForLightroom && !$0.uploadedToLightroom }) {
+                    self.transferredItems[idx].uploadedToLightroom = true
+                }
+            }
+        }
+
         networkMonitor.onNetworkChanged = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -141,6 +157,7 @@ final class TransferManager {
                     self.appendLog("Rede atualizada → \(ipSummary)")
                 }
                 self.driveSync.handleNetworkOrPolicyChange()
+                self.lightroomSync.handleNetworkOrPolicyChange()
             }
         }
 
@@ -310,9 +327,13 @@ final class TransferManager {
             externalFolderName: settings.externalFolderName,
             organizeByDate: settings.googleDriveOrganizeByDate,
             syncAllToGoogleDrive: settings.googleDriveSyncAllFormats,
+            syncAllToLightroom: settings.lightroomSyncAllFormats,
             location: location,
             enqueueToGoogleDrive: { [weak driveSync] url, filename, byteCount in
                 driveSync?.enqueueFile(from: url, originalFilename: filename, byteCount: byteCount)
+            },
+            enqueueToLightroom: { [weak lightroomSync] url, filename, byteCount in
+                lightroomSync?.enqueueFile(from: url, originalFilename: filename, byteCount: byteCount)
             }
         )
 

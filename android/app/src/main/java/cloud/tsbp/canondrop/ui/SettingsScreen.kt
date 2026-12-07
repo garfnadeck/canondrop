@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -84,6 +85,7 @@ import cloud.tsbp.canondrop.data.RawDestination
 import cloud.tsbp.canondrop.data.SaveDestination
 import cloud.tsbp.canondrop.ui.theme.CanonRed
 import cloud.tsbp.canondrop.ui.theme.LocalStudioPalette
+import cloud.tsbp.canondrop.ui.theme.StatusCyan
 import cloud.tsbp.canondrop.ui.theme.StatusGreen
 import cloud.tsbp.canondrop.ui.theme.StatusOrange
 import cloud.tsbp.canondrop.ui.theme.StudioBorder
@@ -95,6 +97,7 @@ private enum class SettingsTab(val label: String, val icon: ImageVector) {
     NETWORK("Rede", Icons.Default.Wifi),
     CAMERA("Câmera", Icons.Default.CameraAlt),
     DRIVE("Drive", Icons.Default.CloudUpload),
+    LIGHTROOM("Lightroom", Icons.Default.AutoAwesome),
     THEME("Tema", Icons.Default.Palette),
     OTA("OTA", Icons.Default.SystemUpdate)
 }
@@ -103,6 +106,7 @@ private enum class SettingsTab(val label: String, val icon: ImageVector) {
 fun SettingsScreen(repository: TransferRepository) {
     val uiState by repository.uiState.collectAsStateWithLifecycle()
     val driveState by repository.driveSync.state.collectAsStateWithLifecycle()
+    val lrState by repository.lightroomSync.state.collectAsStateWithLifecycle()
     val otaState by repository.otaUpdater.state.collectAsStateWithLifecycle()
     val palette = LocalStudioPalette.current
     val s = uiState.settings
@@ -114,8 +118,12 @@ fun SettingsScreen(repository: TransferRepository) {
     var albumText by remember { mutableStateOf(s.albumName) }
     var driveClientIdText by remember { mutableStateOf(s.googleClientId) }
     var driveFolderText by remember { mutableStateOf(s.googleDriveFolderName) }
+    var adobeClientIdText by remember { mutableStateOf(s.adobeClientId) }
+    var adobeClientSecretText by remember { mutableStateOf(s.adobeClientSecret) }
+    var lrAlbumText by remember { mutableStateOf(s.lightroomAlbumName) }
     var showLogs by remember { mutableStateOf(false) }
     var showDriveFaq by remember { mutableStateOf(false) }
+    var showLrFaq by remember { mutableStateOf(false) }
 
     val sha1 = remember { repository.driveSync.getAppSigningSha1() }
 
@@ -704,6 +712,277 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
                         ToggleRow("Também subir JPEG/HEIF/Vídeo pro Drive", s.googleDriveSyncAllFormats) { v ->
                             repository.settings.update { it.copy(googleDriveSyncAllFormats = v) }
+                        }
+                    }
+                }
+
+                SettingsTab.LIGHTROOM -> {
+                    SettingsSection("Adobe Lightroom Cloud (API v2)") {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (lrState.isSignedIn) "Conectado: ${lrState.connectedAccountName ?: "Conta Adobe"}"
+                                    else "Desconectado",
+                                    color = if (lrState.isSignedIn) StatusCyan else StatusOrange,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    if (lrState.isSignedIn) "Álbum: ${s.lightroomAlbumName.ifBlank { "Todas as Fotos" }}"
+                                    else "Envie cRAW (.CR3) direto para seu catálogo do Lightroom Cloud.",
+                                    fontSize = 12.sp,
+                                    color = palette.textSecondary
+                                )
+                            }
+                            Surface(shape = RoundedCornerShape(50), color = StudioCardElevated) {
+                                Text(
+                                    s.driveNetworkPolicy.shortLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        if (lrState.isUploading && lrState.activeFilename != null) {
+                            Text("Subindo ${lrState.activeFilename} (${(lrState.activeProgress * 100).toInt()}%)", fontSize = 12.sp)
+                            LinearProgressIndicator(
+                                progress = { lrState.activeProgress },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                color = StatusCyan
+                            )
+                        } else if (lrState.pendingCount > 0) {
+                            Button(
+                                onClick = { repository.lightroomSync.retryFailedAndProcess(forceNetwork = true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusCyan, contentColor = Color.Black),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Enviar ${lrState.pendingCount} arquivo(s) ao Lightroom agora")
+                            }
+                        }
+
+                        if (lrState.completedRecords.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioCardElevated)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text("Últimos enviados (${lrState.uploadedCountSession}):", fontSize = 11.sp, color = palette.textSecondary)
+                                lrState.completedRecords.take(4).forEach { rec ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Default.CloudDone, null, tint = StatusCyan, modifier = Modifier.size(14.dp))
+                                        Text(rec.filename, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                        Text(FtpServer.formatBytes(rec.byteCount), fontSize = 11.sp, color = palette.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = adobeClientIdText,
+                            onValueChange = {
+                                adobeClientIdText = it
+                                repository.lightroomSync.resetAuthState()
+                                repository.settings.update { st -> st.copy(adobeClientId = it.trim()) }
+                            },
+                            label = { Text("Adobe Client ID (API Key)") },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (adobeClientIdText.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        adobeClientIdText = ""
+                                        repository.lightroomSync.resetAuthState()
+                                        repository.settings.update { st -> st.copy(adobeClientId = "") }
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Adobe Client ID")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = adobeClientSecretText,
+                            onValueChange = {
+                                adobeClientSecretText = it
+                                repository.settings.update { st -> st.copy(adobeClientSecret = it.trim()) }
+                            },
+                            label = { Text("Client Secret (opcional p/ Native PKCE)") },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (adobeClientSecretText.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        adobeClientSecretText = ""
+                                        repository.settings.update { st -> st.copy(adobeClientSecret = "") }
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Client Secret")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(StudioCardElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Redirect URI para cadastrar no Adobe Developer Console:", fontSize = 11.sp, color = palette.textSecondary)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "cloud.tsbp.canondrop:/lightroomredirect",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    "Copiar",
+                                    fontSize = 11.sp,
+                                    color = CanonRed,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString("cloud.tsbp.canondrop:/lightroomredirect"))
+                                        Toast.makeText(context, "Redirect URI copiado", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
+                        }
+
+                        if (lrState.authError != null) {
+                            Text(lrState.authError!!, color = StatusOrange, fontSize = 12.sp)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = {
+                                    repository.settings.update { st ->
+                                        st.copy(
+                                            adobeClientId = adobeClientIdText.trim(),
+                                            adobeClientSecret = adobeClientSecretText.trim()
+                                        )
+                                    }
+                                    repository.lightroomSync.startSignIn(context)
+                                },
+                                enabled = adobeClientIdText.trim().isNotBlank() && !lrState.isAuthenticating,
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    when {
+                                        lrState.isAuthenticating -> "Aguardando Adobe..."
+                                        lrState.isSignedIn -> "Reconectar Adobe"
+                                        else -> "Conectar Conta Adobe"
+                                    }
+                                )
+                            }
+                            if (lrState.isAuthenticating) {
+                                OutlinedButton(onClick = { repository.lightroomSync.resetAuthState() }) {
+                                    Text("Cancelar")
+                                }
+                            } else if (lrState.isSignedIn) {
+                                OutlinedButton(onClick = { repository.lightroomSync.signOut() }) {
+                                    Text("Sair")
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSection("Preferências do Catálogo Lightroom") {
+                        OutlinedTextField(
+                            value = lrAlbumText,
+                            onValueChange = {
+                                lrAlbumText = it
+                                repository.settings.update { st -> st.copy(lightroomAlbumName = it) }
+                            },
+                            label = { Text("Álbum no Lightroom (vazio = Todas as Fotos)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        ToggleRow("Também enviar JPEG/HEIF além do RAW", s.lightroomSyncAllFormats) { v ->
+                            repository.settings.update { it.copy(lightroomSyncAllFormats = v) }
+                        }
+
+                        if (s.rawDestination != RawDestination.ADOBE_LIGHTROOM) {
+                            OutlinedButton(
+                                onClick = {
+                                    repository.settings.update { it.copy(rawDestination = RawDestination.ADOBE_LIGHTROOM) }
+                                    Toast.makeText(context, "cRAW configurado para ir direto ao Lightroom!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Definir Lightroom como destino dos cRAW (.CR3)")
+                            }
+                        } else {
+                            Text(
+                                "✓ cRAW (.CR3) configurado para ir direto ao Adobe Lightroom Cloud.",
+                                fontSize = 12.sp,
+                                color = StatusCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    SettingsSection("FAQ — Como Autorizar a API do Lightroom") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showLrFaq = !showLrFaq },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.HelpOutline, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (showLrFaq) "Ocultar passo a passo Adobe"
+                                else "Ver passo a passo no Adobe Developer Console",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (showLrFaq) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = palette.accent
+                            )
+                        }
+
+                        if (showLrFaq) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    """
+                                    1. Acesse developer.adobe.com/console e faça login com sua conta Adobe Creative Cloud.
+                                    2. Crie um projeto → "+ Add API" → selecione "Lightroom Services".
+                                    3. Escolha OAuth Native App (PKCE):
+                                       • Default Redirect URI: cloud.tsbp.canondrop:/lightroomredirect
+                                       • Redirect URI Pattern: cloud\.tsbp\.canondrop:/lightroomredirect
+                                    4. Copie o Client ID (API Key) gerado e cole no campo acima.
+                                    5. Toque em "Conectar Conta Adobe". As fotos sobem direto para seu catálogo (Lightroom Mobile, Web e Classic Sync).
+                                    """.trimIndent(),
+                                    fontSize = 12.sp,
+                                    color = palette.textSecondary,
+                                    lineHeight = 18.sp
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.adobe.com/console"))
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Abrir Adobe Developer Console")
+                                }
+                            }
                         }
                     }
                 }

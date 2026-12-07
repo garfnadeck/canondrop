@@ -42,6 +42,8 @@ struct TransferredMediaItem: Identifiable, Hashable {
     let savedDestinationLabel: String
     let queuedForGoogleDrive: Bool
     var uploadedToGoogleDrive: Bool
+    let queuedForLightroom: Bool
+    var uploadedToLightroom: Bool
     let thumbnailPath: String?
     let hadGeotag: Bool
     let errorMessage: String?
@@ -87,8 +89,10 @@ final class PhotoImporter {
         externalFolderName: String?,
         organizeByDate: Bool,
         syncAllToGoogleDrive: Bool,
+        syncAllToLightroom: Bool,
         location: CLLocation?,
-        enqueueToGoogleDrive: @MainActor (URL, String, UInt64) -> URL?
+        enqueueToGoogleDrive: @MainActor (URL, String, UInt64) -> URL?,
+        enqueueToLightroom: @MainActor (URL, String, UInt64) -> URL?
     ) async -> TransferredMediaItem {
         let format = MediaFormat.detect(from: filename)
         let thumbPath = generateThumbnail(for: tempURL, format: format)
@@ -96,6 +100,7 @@ final class PhotoImporter {
         var savedToPhotos = false
         var savedFileURL: URL?
         var queuedForDrive = false
+        var queuedForLR = false
         var destinationLabels: [String] = []
         var importError: String?
 
@@ -109,6 +114,15 @@ final class PhotoImporter {
                 destinationLabels.append("Google Drive")
                 if queuedURL == nil {
                     importError = "Falha ao salvar na fila do Google Drive."
+                }
+
+            case .adobeLightroom:
+                let queuedURL = await enqueueToLightroom(tempURL, filename, byteCount)
+                savedFileURL = queuedURL
+                queuedForLR = (queuedURL != nil)
+                destinationLabels.append("Adobe Lightroom")
+                if queuedURL == nil {
+                    importError = "Falha ao salvar na fila do Adobe Lightroom."
                 }
 
             case .externalFolder:
@@ -183,6 +197,14 @@ final class PhotoImporter {
                     destinationLabels.append("Google Drive")
                 }
             }
+
+            if syncAllToLightroom {
+                let queuedURL = await enqueueToLightroom(tempURL, filename, byteCount)
+                if queuedURL != nil {
+                    queuedForLR = true
+                    destinationLabels.append("Adobe Lightroom")
+                }
+            }
         }
 
         // Clean up FTP staging file
@@ -199,6 +221,8 @@ final class PhotoImporter {
             savedDestinationLabel: destinationLabels.isEmpty ? "Arquivos" : destinationLabels.joined(separator: " + "),
             queuedForGoogleDrive: queuedForDrive,
             uploadedToGoogleDrive: false,
+            queuedForLightroom: queuedForLR,
+            uploadedToLightroom: false,
             thumbnailPath: thumbPath,
             hadGeotag: location != nil && savedToPhotos,
             errorMessage: importError

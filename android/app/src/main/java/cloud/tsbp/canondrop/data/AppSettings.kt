@@ -15,6 +15,7 @@ enum class SaveDestination(val key: String, val title: String, val subtitle: Str
 
 enum class RawDestination(val key: String, val title: String, val subtitle: String) {
     GOOGLE_DRIVE("google_drive", "Google Drive (Upload Automático)", "Sobe cRAW (.CR3) direto para o Google Drive em 2º plano sem encher a Galeria."),
+    ADOBE_LIGHTROOM("adobe_lightroom", "Adobe Lightroom Cloud (Direto)", "Envia cRAW (.CR3) direto para seu catálogo e álbum no Adobe Lightroom Cloud."),
     EXTERNAL_FOLDER("external_folder", "Pasta / Cartão microSD (SAF)", "Salva cada cRAW direto na pasta ou cartão microSD que você escolher."),
     LOCAL_QUEUE("local_queue", "Fila Local (Enviar pro Lightroom)", "Guarda fora da Galeria para enviar em lote para o Lightroom Android."),
     FOLLOW_GENERAL("follow_general", "Mesmo destino das fotos", "Usa o mesmo destino configurado acima para JPEG/HEIF.")
@@ -69,7 +70,11 @@ data class SettingsState(
     val rtmpServerUrl: String = "rtmps://a.rtmps.youtube.com/live2",
     val rtmpStreamKey: String = "",
     val rtmpBitrateKbps: Int = 2500,
-    val appTheme: AppTheme = AppTheme.L_SERIES_OLED
+    val appTheme: AppTheme = AppTheme.L_SERIES_OLED,
+    val adobeClientId: String = "",
+    val adobeClientSecret: String = "",
+    val lightroomAlbumName: String = "CanonDrop",
+    val lightroomSyncAllFormats: Boolean = false
 ) {
     fun shouldAccept(filename: String): Boolean {
         val ext = filename.substringAfterLast('.', "").lowercase()
@@ -127,7 +132,11 @@ class AppSettings(context: Context) {
             rtmpStreamKey = prefs.getString("rtmpStreamKey", "") ?: "",
             rtmpBitrateKbps = prefs.getInt("rtmpBitrateKbps", 2500).coerceIn(800, 8000),
             appTheme = AppTheme.entries.firstOrNull { it.key == prefs.getString("appTheme", null) }
-                ?: AppTheme.L_SERIES_OLED
+                ?: AppTheme.L_SERIES_OLED,
+            adobeClientId = prefs.getString("adobeClientId", "") ?: "",
+            adobeClientSecret = prefs.getString("adobeClientSecret", "") ?: "",
+            lightroomAlbumName = prefs.getString("lightroomAlbumName", "CanonDrop") ?: "CanonDrop",
+            lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false)
         )
     }
 
@@ -166,6 +175,10 @@ class AppSettings(context: Context) {
             putString("rtmpStreamKey", next.rtmpStreamKey.trim())
             putInt("rtmpBitrateKbps", next.rtmpBitrateKbps)
             putString("appTheme", next.appTheme.key)
+            putString("adobeClientId", next.adobeClientId.trim())
+            putString("adobeClientSecret", next.adobeClientSecret.trim())
+            putString("lightroomAlbumName", next.lightroomAlbumName)
+            putBoolean("lightroomSyncAllFormats", next.lightroomSyncAllFormats)
             apply()
         }
     }

@@ -1,0 +1,634 @@
+import AuthenticationServices
+import CryptoKit
+import Foundation
+import Observation
+import UIKit
+
+struct LightroomQueueEntry: Codable, Identifiable {
+    let id: UUID
+    let localFilename: String
+    let originalFilename: String
+    let byteCount: UInt64
+    var status: String // pending, uploading, failed, completed
+    var lastError: String?
+    var retryCount: Int
+}
+
+struct LightroomCompletedRecord: Codable, Identifiable {
+    let id: UUID
+    let filename: String
+    let byteCount: UInt64
+    let albumName: String
+    let uploadedAt: Date
+}
+
+@Observable
+@MainActor
+final class LightroomSyncManager: NSObject {
+    private let settings: AppSettings
+    private let networkMonitor: NetworkMonitor
+
+    var isSignedIn = false
+    var isAuthenticating = false
+    var connectedAccountName: String?
+    var catalogId: String?
+    var authError: String?
+
+    var entries: [LightroomQueueEntry] = []
+    var completedRecords: [LightroomCompletedRecord] = []
+    var isUploading = false
+    var activeUploadFilename: String?
+    var activeUploadProgress: Double = 0
+    var uploadedCountThisSession: Int = 0
+    var waitingForNetworkReason: String?
+
+    var onLog: ((String) -> Void)?
+    var onEntryUploaded: ((String) -> Void)?
+
+    private var authSession: ASWebAuthenticationSession?
+    private var uploadTask: Task<Void, Never>?
+    private var cachedAlbumId: String?
+    private var cachedAlbumName: String?
+
+    private let redirectURI = "cloud.tsbp.canondrop:/lightroomredirect"
+    private let callbackScheme = "cloud.tsbp.canondrop"
+
+    private let kcAccessToken = "adobe_lr_access_token"
+    private let kcRefreshToken = "adobe_lr_refresh_token"
+    private let kcTokenExpiry = "adobe_lr_token_expiry"
+    private let kcUserName = "adobe_lr_user_name"
+    private let kcCatalogId = "adobe_lr_catalog_id"
+
+    private let queueDirectory: URL
+    private let manifestURL: URL
+
+    var pendingCount: Int {
+        entries.filter { $0.status != "completed" }.count
+    }
+
+    init(settings: AppSettings, networkMonitor: NetworkMonitor) {
+        self.settings = settings
+        self.networkMonitor = networkMonitor
+
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        self.queueDirectory = appSupport.appendingPathComponent("LightroomQueue", isDirectory: true)
+        self.manifestURL = queueDirectory.appendingPathComponent("manifest.json")
+
+        super.init()
+
+        try? FileManager.default.createDirectory(at: queueDirectory, withIntermediateDirectories: true)
+        loadSavedAuthState()
+        loadManifest()
+    }
+
+    private func loadSavedAuthState() {
+        let access = KeychainStore.load(forKey: kcAccessToken)
+        let refresh = KeychainStore.load(forKey: kcRefreshToken)
+        self.isSignedIn = !(access ?? "").isEmpty || !(refresh ?? "").isEmpty
+        self.connectedAccountName = KeychainStore.load(forKey: kcUserName)
+        self.catalogId = KeychainStore.load(forKey: kcCatalogId)
+    }
+
+    // MARK: - Adobe IMS OAuth 2.0 PKCE
+
+    func signIn() async {
+        let clientId = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clientId.isEmpty else {
+            authError = "Informe o Adobe Client ID (API Key) criado no Adobe Developer Console."
+            return
+        }
+
+        isAuthenticating = true
+        authError = nil
+        defer { isAuthenticating = false }
+
+        let verifier = Self.generateCodeVerifier()
+        let challenge = Self.generateCodeChallenge(for: verifier)
+
+        var comps = URLComponents(string: "https://ims-na1.adobelogin.com/ims/authorize/v2")!
+        comps.queryItems = [
+            URLQueryItem(name: "client_id", value: clientId),
+            URLQueryItem(name: "redirect_uri", value: redirectURI),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid,AdobeID,lr_partner_apis,offline_access"),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256")
+        ]
+
+        guard let authURL = comps.url else {
+            authError = "URL de login Adobe inválida."
+            return
+        }
+
+        do {
+            let callbackURL: URL = try await withCheckedThrowingContinuation { cont in
+                let session = ASWebAuthenticationSession(
+                    url: authURL,
+                    callbackURLScheme: callbackScheme
+                ) { url, error in
+                    if let error {
+                        cont.resume(throwing: error)
+                    } else if let url {
+                        cont.resume(returning: url)
+                    } else {
+                        cont.resume(throwing: NSError(domain: "AdobeOAuth", code: -1, userInfo: [
+                            NSLocalizedDescriptionKey: "Login Adobe cancelado."
+                        ]))
+                    }
+                }
+                session.presentationContextProvider = self
+                session.prefersEphemeralWebBrowserSession = false
+                self.authSession = session
+                session.start()
+            }
+            self.authSession = nil
+
+            let cbComps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)
+            if let err = cbComps?.queryItems?.first(where: { $0.name == "error" })?.value {
+                authError = "Adobe recusou o login: \(err)"
+                return
+            }
+            guard let code = cbComps?.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+                authError = "Código de autorização Adobe não recebido."
+                return
+            }
+
+            try await exchangeAuthCode(code: code, verifier: verifier, clientId: clientId)
+            try await verifyAccountAndCatalog()
+            onLog?("Adobe Lightroom conectado (\(connectedAccountName ?? "Conta Adobe"))")
+            processQueueIfPossible()
+        } catch {
+            self.authSession = nil
+            let nsErr = error as NSError
+            if nsErr.domain == ASWebAuthenticationSessionErrorDomain && nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                return
+            }
+            authError = error.localizedDescription
+            onLog?("Adobe Lightroom erro no login: \(error.localizedDescription)")
+        }
+    }
+
+    func signOut() {
+        uploadTask?.cancel()
+        uploadTask = nil
+        isUploading = false
+        activeUploadFilename = nil
+        activeUploadProgress = 0
+        KeychainStore.delete(forKey: kcAccessToken)
+        KeychainStore.delete(forKey: kcRefreshToken)
+        KeychainStore.delete(forKey: kcTokenExpiry)
+        KeychainStore.delete(forKey: kcUserName)
+        KeychainStore.delete(forKey: kcCatalogId)
+        isSignedIn = false
+        connectedAccountName = nil
+        catalogId = nil
+        cachedAlbumId = nil
+        cachedAlbumName = nil
+        authError = nil
+        onLog?("Adobe Lightroom desconectado.")
+    }
+
+    private func exchangeAuthCode(code: String, verifier: String, clientId: String) async throws {
+        var params = [
+            "grant_type": "authorization_code",
+            "client_id": clientId,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": redirectURI
+        ]
+        let secret = settings.adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            params["client_secret"] = secret
+        }
+        try await requestToken(params: params)
+    }
+
+    private func validAccessToken() async throws -> String {
+        let now = Date().timeIntervalSince1970
+        if let token = KeychainStore.load(forKey: kcAccessToken),
+           let expiryStr = KeychainStore.load(forKey: kcTokenExpiry),
+           let expiry = Double(expiryStr),
+           expiry > now + 60, !token.isEmpty {
+            return token
+        }
+
+        guard let refresh = KeychainStore.load(forKey: kcRefreshToken), !refresh.isEmpty else {
+            throw NSError(domain: "Lightroom", code: 401, userInfo: [
+                NSLocalizedDescriptionKey: "Sessão Adobe expirada. Reconecte sua conta Adobe em Ajustes → Lightroom."
+            ])
+        }
+
+        let clientId = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        var params = [
+            "grant_type": "refresh_token",
+            "client_id": clientId,
+            "refresh_token": refresh
+        ]
+        let secret = settings.adobeClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            params["client_secret"] = secret
+        }
+        try await requestToken(params: params)
+        guard let fresh = KeychainStore.load(forKey: kcAccessToken), !fresh.isEmpty else {
+            throw NSError(domain: "Lightroom", code: 401, userInfo: [
+                NSLocalizedDescriptionKey: "Não foi possível renovar o token Adobe."
+            ])
+        }
+        return fresh
+    }
+
+    private func requestToken(params: [String: String]) async throws {
+        let url = URL(string: "https://ims-na1.adobelogin.com/ims/token/v3")!
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.httpBody = params
+            .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0.value)" }
+            .joined(separator: "&")
+            .data(using: .utf8)
+
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let http = resp as? HTTPURLResponse
+        guard let code = http?.statusCode, (200...299).contains(code) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw NSError(domain: "Lightroom", code: http?.statusCode ?? 0, userInfo: [
+                NSLocalizedDescriptionKey: "Adobe token HTTP \(http?.statusCode ?? 0): \(body.prefix(160))"
+            ])
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let accessToken = json["access_token"] as? String else {
+            throw NSError(domain: "Lightroom", code: 0, userInfo: [
+                NSLocalizedDescriptionKey: "Resposta de token Adobe inválida."
+            ])
+        }
+        let expiresIn = (json["expires_in"] as? Double) ?? 3600
+        let expiry = Date().timeIntervalSince1970 + max(120, expiresIn - 60)
+
+        KeychainStore.save(accessToken, forKey: kcAccessToken)
+        KeychainStore.save(String(expiry), forKey: kcTokenExpiry)
+        if let refreshToken = json["refresh_token"] as? String, !refreshToken.isEmpty {
+            KeychainStore.save(refreshToken, forKey: kcRefreshToken)
+        }
+        isSignedIn = true
+    }
+
+    // MARK: - Lightroom API v2 Helpers (strips Adobe's `while (1) {}` JSON prefix)
+
+    private static func parseLightroomJSON(_ data: Data) -> [String: Any]? {
+        guard var str = String(data: data, encoding: .utf8) else { return nil }
+        str = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        if str.hasPrefix("while (1) {}") {
+            str = String(str.dropFirst("while (1) {}".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let cleanData = str.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: cleanData) as? [String: Any]
+    }
+
+    private func verifyAccountAndCatalog() async throws {
+        let token = try await validAccessToken()
+        let apiKey = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Verify active Lightroom subscription
+        var accReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/account")!)
+        accReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        accReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        let (accData, accResp) = try await URLSession.shared.data(for: accReq)
+        if let http = accResp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+           let json = Self.parseLightroomJSON(accData) {
+            let name = (json["full_name"] as? String) ?? (json["email"] as? String) ?? "Conta Adobe"
+            self.connectedAccountName = name
+            KeychainStore.save(name, forKey: kcUserName)
+            if let ent = json["entitlement"] as? [String: Any],
+               let status = ent["status"] as? String,
+               status != "subscriber" && status != "trial" {
+                throw NSError(domain: "Lightroom", code: 403, userInfo: [
+                    NSLocalizedDescriptionKey: "Assinatura Adobe Lightroom Cloud não ativa (status: \(status))."
+                ])
+            }
+        }
+
+        // 2. Fetch catalog ID
+        var catReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/catalog")!)
+        catReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        catReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        let (catData, catResp) = try await URLSession.shared.data(for: catReq)
+        guard let http = catResp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let catJson = Self.parseLightroomJSON(catData),
+              let cid = catJson["id"] as? String, !cid.isEmpty else {
+            let body = String(data: catData, encoding: .utf8) ?? ""
+            throw NSError(domain: "Lightroom", code: (catResp as? HTTPURLResponse)?.statusCode ?? 0, userInfo: [
+                NSLocalizedDescriptionKey: "Catálogo Lightroom não encontrado. Abra o Adobe Lightroom oficial uma vez para inicializar sua nuvem. (\(body.prefix(100)))"
+            ])
+        }
+        self.catalogId = cid
+        KeychainStore.save(cid, forKey: kcCatalogId)
+    }
+
+    // MARK: - Queue & Upload Pipeline
+
+    @discardableResult
+    func enqueueFile(from sourceURL: URL, originalFilename: String, byteCount: UInt64) -> URL? {
+        let localName = "\(UUID().uuidString)_\(originalFilename)"
+        let dstURL = queueDirectory.appendingPathComponent(localName)
+        do {
+            try FileManager.default.createDirectory(at: queueDirectory, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: sourceURL, to: dstURL)
+            let entry = LightroomQueueEntry(
+                id: UUID(),
+                localFilename: localName,
+                originalFilename: originalFilename,
+                byteCount: byteCount,
+                status: "pending",
+                lastError: nil,
+                retryCount: 0
+            )
+            entries.append(entry)
+            saveManifest()
+            onLog?("Lightroom: \(originalFilename) adicionado à fila")
+            processQueueIfPossible()
+            return dstURL
+        } catch {
+            onLog?("Lightroom erro ao enfileirar \(originalFilename): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func handleNetworkOrPolicyChange() {
+        processQueueIfPossible()
+    }
+
+    func retryFailedAndProcess(forceNetwork: Bool = false) {
+        for idx in entries.indices where entries[idx].status == "failed" {
+            entries[idx].status = "pending"
+            entries[idx].retryCount = 0
+            entries[idx].lastError = nil
+        }
+        saveManifest()
+        processQueueIfPossible(forceNetwork: forceNetwork)
+    }
+
+    func processQueueIfPossible(forceNetwork: Bool = false) {
+        guard isSignedIn else { return }
+        guard uploadTask == nil else { return }
+        guard entries.contains(where: { $0.status == "pending" }) else {
+            waitingForNetworkReason = nil
+            return
+        }
+
+        if !forceNetwork, let reason = networkBlockReason() {
+            waitingForNetworkReason = reason
+            return
+        }
+        waitingForNetworkReason = nil
+
+        uploadTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runUploadLoop(forceNetwork: forceNetwork)
+            self.uploadTask = nil
+        }
+    }
+
+    private func networkBlockReason() -> String? {
+        switch settings.googleDriveNetworkPolicy {
+        case .wifiOnly:
+            return networkMonitor.isConnectedToWiFi ? nil : "Aguardando Wi-Fi"
+        case .cellularOnly:
+            return networkMonitor.isConnectedToCellular ? nil : "Aguardando 5G/4G"
+        case .wifiAndCellular:
+            return (networkMonitor.isConnectedToWiFi || networkMonitor.isConnectedToCellular) ? nil : "Sem internet"
+        }
+    }
+
+    private func runUploadLoop(forceNetwork: Bool) async {
+        isUploading = true
+        defer {
+            isUploading = false
+            activeUploadFilename = nil
+            activeUploadProgress = 0
+        }
+
+        while !Task.isCancelled {
+            if !forceNetwork, let reason = networkBlockReason() {
+                waitingForNetworkReason = reason
+                break
+            }
+            guard let idx = entries.firstIndex(where: { $0.status == "pending" }) else { break }
+            let entry = entries[idx]
+            entries[idx].status = "uploading"
+            activeUploadFilename = entry.originalFilename
+            activeUploadProgress = 0.05
+
+            let fileURL = queueDirectory.appendingPathComponent(entry.localFilename)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                entries.remove(at: idx)
+                saveManifest()
+                continue
+            }
+
+            do {
+                try await uploadAssetToLightroom(fileURL: fileURL, originalFilename: entry.originalFilename)
+                try? FileManager.default.removeItem(at: fileURL)
+                entries.removeAll { $0.id == entry.id }
+                uploadedCountThisSession += 1
+                let album = settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "CanonDrop" : settings.lightroomAlbumName
+                completedRecords.insert(
+                    LightroomCompletedRecord(
+                        id: UUID(),
+                        filename: entry.originalFilename,
+                        byteCount: entry.byteCount,
+                        albumName: album,
+                        uploadedAt: Date()
+                    ),
+                    at: 0
+                )
+                if completedRecords.count > 50 { completedRecords.removeLast(completedRecords.count - 50) }
+                saveManifest()
+                onLog?("Lightroom Cloud: \(entry.originalFilename) enviado com sucesso!")
+                onEntryUploaded?(entry.originalFilename)
+            } catch {
+                if let currentIdx = entries.firstIndex(where: { $0.id == entry.id }) {
+                    entries[currentIdx].retryCount += 1
+                    entries[currentIdx].lastError = error.localizedDescription
+                    entries[currentIdx].status = entries[currentIdx].retryCount >= 3 ? "failed" : "pending"
+                    saveManifest()
+                }
+                onLog?("Lightroom erro ao enviar \(entry.originalFilename): \(error.localizedDescription)")
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    private func uploadAssetToLightroom(fileURL: URL, originalFilename: String) async throws {
+        let token = try await validAccessToken()
+        let apiKey = settings.adobeClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if catalogId == nil {
+            try await verifyAccountAndCatalog()
+        }
+        guard let cid = catalogId else {
+            throw NSError(domain: "Lightroom", code: 0, userInfo: [NSLocalizedDescriptionKey: "Catálogo Lightroom indisponível."])
+        }
+
+        let assetId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let ext = (originalFilename as NSString).pathExtension.lowercased()
+        let isVideo = ["mp4", "mov", "m4v", "crm"].contains(ext)
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+        let captureDate = String(nowIso.prefix(19))
+
+        // Step 1: Create Asset metadata record
+        let metaURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(cid)/assets/\(assetId)")!
+        var metaReq = URLRequest(url: metaURL)
+        metaReq.httpMethod = "PUT"
+        metaReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        metaReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        metaReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let metaBody: [String: Any] = [
+            "subtype": isVideo ? "video" : "image",
+            "payload": [
+                "captureDate": captureDate,
+                "userCreated": nowIso,
+                "userUpdated": nowIso,
+                "importSource": [
+                    "fileName": originalFilename,
+                    "importedOnDevice": "CanonDrop iOS",
+                    "importedBy": "CanonDrop",
+                    "importTimestamp": nowIso
+                ]
+            ]
+        ]
+        metaReq.httpBody = try JSONSerialization.data(withJSONObject: metaBody)
+        let (metaRespData, metaResp) = try await URLSession.shared.data(for: metaReq)
+        guard let mCode = (metaResp as? HTTPURLResponse)?.statusCode, (200...299).contains(mCode) else {
+            let body = String(data: metaRespData, encoding: .utf8) ?? ""
+            throw NSError(domain: "Lightroom", code: (metaResp as? HTTPURLResponse)?.statusCode ?? 0, userInfo: [
+                NSLocalizedDescriptionKey: "Criar asset HTTP \((metaResp as? HTTPURLResponse)?.statusCode ?? 0): \(body.prefix(140))"
+            ])
+        }
+        activeUploadProgress = 0.25
+
+        // Step 2: Upload Master binary (chunked if > 64 MB, single PUT otherwise)
+        let masterURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(cid)/assets/\(assetId)/master")!
+        let fileData = try Data(contentsOf: fileURL, options: .mappedIfSafe)
+        var putReq = URLRequest(url: masterURL)
+        putReq.httpMethod = "PUT"
+        putReq.timeoutInterval = 180
+        putReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        putReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        putReq.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let (upData, upResp) = try await URLSession.shared.upload(for: putReq, from: fileData)
+        guard let uCode = (upResp as? HTTPURLResponse)?.statusCode, (200...299).contains(uCode) else {
+            let body = String(data: upData, encoding: .utf8) ?? ""
+            throw NSError(domain: "Lightroom", code: (upResp as? HTTPURLResponse)?.statusCode ?? 0, userInfo: [
+                NSLocalizedDescriptionKey: "Upload master HTTP \((upResp as? HTTPURLResponse)?.statusCode ?? 0): \(body.prefix(140))"
+            ])
+        }
+        activeUploadProgress = 0.88
+
+        // Step 3: Add asset to user's Lightroom album
+        let targetAlbum = settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !targetAlbum.isEmpty {
+            if let albumId = try? await ensureAlbum(catalogId: cid, name: targetAlbum, token: token, apiKey: apiKey) {
+                let addURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(cid)/albums/\(albumId)/assets")!
+                var addReq = URLRequest(url: addURL)
+                addReq.httpMethod = "PUT"
+                addReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                addReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+                addReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                addReq.httpBody = try JSONSerialization.data(withJSONObject: [
+                    "resources": [["id": assetId]]
+                ])
+                _ = try? await URLSession.shared.data(for: addReq)
+            }
+        }
+        activeUploadProgress = 1.0
+    }
+
+    private func ensureAlbum(catalogId: String, name: String, token: String, apiKey: String) async throws -> String {
+        if cachedAlbumName == name, let id = cachedAlbumId {
+            return id
+        }
+        // Check existing albums
+        let listURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(catalogId)/albums?subtype=collection")!
+        var listReq = URLRequest(url: listURL)
+        listReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        listReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        if let (data, resp) = try? await URLSession.shared.data(for: listReq),
+           let code = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(code),
+           let json = Self.parseLightroomJSON(data),
+           let resources = json["resources"] as? [[String: Any]] {
+            for res in resources {
+                if let payload = res["payload"] as? [String: Any],
+                   let existingName = payload["name"] as? String,
+                   existingName.caseInsensitiveCompare(name) == .orderedSame,
+                   let id = res["id"] as? String {
+                    cachedAlbumId = id
+                    cachedAlbumName = name
+                    return id
+                }
+            }
+        }
+
+        // Create album
+        let newAlbumId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let createURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(catalogId)/albums/\(newAlbumId)")!
+        var createReq = URLRequest(url: createURL)
+        createReq.httpMethod = "PUT"
+        createReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        createReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        createReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+        createReq.httpBody = try JSONSerialization.data(withJSONObject: [
+            "subtype": "collection",
+            "payload": [
+                "name": name,
+                "userCreated": nowIso,
+                "userUpdated": nowIso
+            ]
+        ])
+        _ = try await URLSession.shared.data(for: createReq)
+        cachedAlbumId = newAlbumId
+        cachedAlbumName = name
+        return newAlbumId
+    }
+
+    private func loadManifest() {
+        guard let data = try? Data(contentsOf: manifestURL),
+              let decoded = try? JSONDecoder().decode([LightroomQueueEntry].self, from: data) else { return }
+        entries = decoded.map { var e = $0; if e.status == "uploading" { e.status = "pending" }; return e }
+    }
+
+    private func saveManifest() {
+        if let data = try? JSONEncoder().encode(entries) {
+            try? data.write(to: manifestURL, options: .atomic)
+        }
+    }
+
+    private static func generateCodeVerifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func generateCodeChallenge(for verifier: String) -> String {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        return Data(digest).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+extension LightroomSyncManager: ASWebAuthenticationPresentationContextProviding {
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap { $0.windows }
+                .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+        }
+    }
+}
