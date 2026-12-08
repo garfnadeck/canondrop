@@ -23,6 +23,7 @@
 		C1E7CC31D6626D6BF800201C /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9662616079E3C5D866AAE9F9 /* DashboardView.swift */; };
 		CDF0CC18A9B51F5C6712DD67 /* CanonDropApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6043723E2D28C2DF802BE26 /* CanonDropApp.swift */; };
 		D2CDB264BFB046047B897322 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FB806F23B2460212B2DB75 /* TransferManager.swift */; };
+		DD2C845D9B4D35BD21E2469F /* SplashScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9A31CC6B50E893085888AFD /* SplashScreenView.swift */; };
 		E6CF004823AD7445889B3FFB /* GoogleDriveSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819DEF690DF6C931EF2F6822 /* GoogleDriveSetupView.swift */; };
 		E82C7F69C62D31D2B9E48995 /* LightroomSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 497D190FE09C0F78DAAADAC9 /* LightroomSyncManager.swift */; };
 		E963E807AB3878827EF09234 /* OTAUpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F7326FE9254B1503323C079 /* OTAUpdateManager.swift */; };
@@ -58,6 +59,7 @@
 		AC3BE614038035B4320912C0 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		BAA37ADA13A8EE0F0CB7A0E7 /* PhotoImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoImporter.swift; sourceTree = "<group>"; };
 		C7E65C5FC058DE30463CF24A /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
+		C9A31CC6B50E893085888AFD /* SplashScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashScreenView.swift; sourceTree = "<group>"; };
 		CD6C0C7BC39D2ED0AE289E62 /* FolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderPicker.swift; sourceTree = "<group>"; };
 		D6043723E2D28C2DF802BE26 /* CanonDropApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanonDropApp.swift; sourceTree = "<group>"; };
 		DBE2D9AEEE45A847B92B30E0 /* FTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPServer.swift; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 				4D50E4E6C7921C3345D7B707 /* LiveViewScreen.swift */,
 				4790405BBCA57894DB7C5A44 /* LogConsoleView.swift */,
 				9AD74225F6F285F1182A4825 /* SettingsView.swift */,
+				C9A31CC6B50E893085888AFD /* SplashScreenView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -264,6 +267,7 @@
 				E963E807AB3878827EF09234 /* OTAUpdateManager.swift in Sources */,
 				83858E35DC6CF6217435C584 /* PhotoImporter.swift in Sources */,
 				665EE105152EE24F2EF9DC8D /* SettingsView.swift in Sources */,
+				DD2C845D9B4D35BD21E2469F /* SplashScreenView.swift in Sources */,
 				D2CDB264BFB046047B897322 /* TransferManager.swift in Sources */,
 				EF16C49BC171871A05A72E9F /* YouTubeLiveStreamer.swift in Sources */,
 			);
@@ -307,7 +311,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 57LQNS6H75;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -328,7 +332,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -377,7 +381,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 57LQNS6H75;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -392,7 +396,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -1,5 +1,8 @@
 package cloud.tsbp.canondrop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -51,61 +54,35 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 @Composable
 fun CanonDropRoot(repository: TransferRepository) {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.DASHBOARD) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     val uiState by repository.uiState.collectAsStateWithLifecycle()
     val config = LocalConfiguration.current
     val isTabletWide = config.screenWidthDp >= 640
 
-    if (isTabletWide) {
-        // Galaxy Tab S9 Ultra landscape / wide tablet NavigationRail
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(StudioBackground)
-                .safeDrawingPadding()
-        ) {
-            NavigationRail(
-                containerColor = StudioCard,
-                header = {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "CD",
-                        color = CanonRed,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 20.sp
-                    )
-                    Spacer(Modifier.height(10.dp))
-                }
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isTabletWide) {
+            // Galaxy Tab S9 Ultra landscape / wide tablet NavigationRail
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(StudioBackground)
+                    .safeDrawingPadding()
             ) {
-                AppTab.entries.forEach { tab ->
-                    NavigationRailItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = {
-                            if (tab == AppTab.GALLERY && uiState.items.isNotEmpty()) {
-                                BadgedBox(badge = { Badge { Text("${uiState.items.size}") } }) {
-                                    Icon(tab.icon, contentDescription = tab.label)
-                                }
-                            } else {
-                                Icon(tab.icon, contentDescription = tab.label)
-                            }
-                        },
-                        label = { Text(tab.label, fontSize = 11.sp) }
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                TabContent(selectedTab, repository, onNavigate = { selectedTab = it })
-            }
-        }
-    } else {
-        // Compact / Split-screen / Phone bottom NavigationBar
-        Scaffold(
-            containerColor = StudioBackground,
-            bottomBar = {
-                NavigationBar(containerColor = StudioCard) {
+                NavigationRail(
+                    containerColor = StudioCard,
+                    header = {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "CD",
+                            color = CanonRed,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 20.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                ) {
                     AppTab.entries.forEach { tab ->
-                        NavigationBarItem(
+                        NavigationRailItem(
                             selected = selectedTab == tab,
                             onClick = { selectedTab = tab },
                             icon = {
@@ -117,19 +94,55 @@ fun CanonDropRoot(repository: TransferRepository) {
                                     Icon(tab.icon, contentDescription = tab.label)
                                 }
                             },
-                            label = { Text(tab.label, fontSize = 10.sp) }
+                            label = { Text(tab.label, fontSize = 11.sp) }
                         )
                     }
                 }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    TabContent(selectedTab, repository, onNavigate = { selectedTab = it })
+                }
             }
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                TabContent(selectedTab, repository, onNavigate = { selectedTab = it })
+        } else {
+            // Compact / Split-screen / Phone bottom NavigationBar
+            Scaffold(
+                containerColor = StudioBackground,
+                bottomBar = {
+                    NavigationBar(containerColor = StudioCard) {
+                        AppTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = selectedTab == tab,
+                                onClick = { selectedTab = tab },
+                                icon = {
+                                    if (tab == AppTab.GALLERY && uiState.items.isNotEmpty()) {
+                                        BadgedBox(badge = { Badge { Text("${uiState.items.size}") } }) {
+                                            Icon(tab.icon, contentDescription = tab.label)
+                                        }
+                                    } else {
+                                        Icon(tab.icon, contentDescription = tab.label)
+                                    }
+                                },
+                                label = { Text(tab.label, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                }
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    TabContent(selectedTab, repository, onNavigate = { selectedTab = it })
+                }
             }
+        }
+
+        AnimatedVisibility(
+            visible = showSplash,
+            exit = fadeOut(animationSpec = tween(280))
+        ) {
+            SplashScreenOverlay(onFinished = { showSplash = false })
         }
     }
 }

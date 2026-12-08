@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.3.1",
+          "buildVersion": "18",
+          "date": "2026-12-08T14:50:00-03:00",
+          "localizedDescription": "• Nova Splash Screen animada \"Editorial Minimal\" (iOS + Android) com emblema Canon L-Series, linha vermelha expansível, barra de progresso e adaptação automática ao tema ativo (claro/escuro)",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.3.1/CanonDrop-v1.3.1-iOS.ipa",
+          "size": 2532483,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.3.0",
           "buildVersion": "17",
           "date": "2026-12-08T10:38:00-03:00",
