@@ -1,8 +1,19 @@
 import SwiftUI
 
+private enum GalleryFilter: String, CaseIterable, Identifiable {
+    case all = "Todas"
+    case favorites = "★ Favoritas"
+    case raw = "RAW"
+    case jpeg = "JPG / HEIF"
+    case rejected = "✕ Rejeitadas"
+
+    var id: String { rawValue }
+}
+
 struct GalleryView: View {
     @Environment(TransferManager.self) private var manager
-    @State private var selectedItem: TransferredMediaItem?
+    @State private var selectedItemID: UUID?
+    @State private var activeFilter: GalleryFilter = .all
     @State private var showBatchShare = false
 
     private let columns = [
@@ -11,55 +22,121 @@ struct GalleryView: View {
         GridItem(.flexible(), spacing: 6)
     ]
 
+    private var filteredItems: [TransferredMediaItem] {
+        switch activeFilter {
+        case .all:
+            return manager.transferredItems.filter { $0.curationFlag != .rejected }
+        case .favorites:
+            return manager.transferredItems.filter { $0.curationFlag == .favorite }
+        case .raw:
+            return manager.transferredItems.filter { $0.format == .raw }
+        case .jpeg:
+            return manager.transferredItems.filter { $0.format == .jpeg || $0.format == .heif }
+        case .rejected:
+            return manager.transferredItems.filter { $0.curationFlag == .rejected }
+        }
+    }
+
     var body: some View {
+        let favCount = manager.transferredItems.filter { $0.curationFlag == .favorite }.count
+
         NavigationStack {
-            Group {
-                if manager.transferredItems.isEmpty {
-                    ContentUnavailableView(
-                        "Nenhuma foto recebida ainda",
-                        systemImage: "photo.on.rectangle.angled",
-                        description: Text("Assim que você disparar na sua câmera Canon, as fotos aparecerão aqui e no seu app Fotos automaticamente.")
-                    )
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: columns, spacing: 6) {
-                            ForEach(manager.transferredItems) { item in
+            VStack(spacing: 0) {
+                if !manager.transferredItems.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(GalleryFilter.allCases) { f in
+                                let active = (activeFilter == f)
+                                let title = (f == .favorites && favCount > 0) ? "★ Favoritas (\(favCount))" : f.rawValue
                                 Button {
-                                    selectedItem = item
+                                    activeFilter = f
                                 } label: {
-                                    ZStack(alignment: .bottomLeading) {
-                                        ThumbnailView(path: item.thumbnailPath, format: item.format)
-                                            .frame(height: 120)
-                                            .frame(maxWidth: .infinity)
-                                            .clipped()
-
-                                        LinearGradient(
-                                            colors: [.clear, .black.opacity(0.75)],
-                                            startPoint: .center,
-                                            endPoint: .bottom
-                                        )
-
-                                        HStack(spacing: 4) {
-                                            FormatBadge(format: item.format)
-                                            if item.queuedForGoogleDrive {
-                                                Image(systemName: item.uploadedToGoogleDrive ? "checkmark.icloud.fill" : "icloud.and.arrow.up")
-                                                    .font(.system(size: 10))
-                                                    .foregroundStyle(item.uploadedToGoogleDrive ? .green : .cyan)
-                                            }
-                                            if item.hadGeotag {
-                                                Image(systemName: "location.fill")
-                                                    .font(.system(size: 9))
-                                                    .foregroundStyle(.green)
-                                            }
-                                        }
-                                        .padding(6)
-                                    }
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    Text(title)
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(active ? manager.settings.appTheme.accent : manager.settings.appTheme.surface, in: Capsule())
+                                        .foregroundStyle(active ? .white : .secondary)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(10)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                    }
+                }
+
+                Group {
+                    if filteredItems.isEmpty {
+                        ContentUnavailableView(
+                            manager.transferredItems.isEmpty ? "Nenhuma foto recebida ainda" : "Nenhuma foto neste filtro",
+                            systemImage: "photo.on.rectangle.angled",
+                            description: Text(manager.transferredItems.isEmpty
+                                ? "Assim que você disparar na sua câmera Canon, as fotos aparecerão aqui com curadoria ★."
+                                : "Toque em outro filtro acima para ver as demais fotos.")
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: columns, spacing: 6) {
+                                ForEach(filteredItems) { item in
+                                    let isFav = item.curationFlag == .favorite
+                                    let isRej = item.curationFlag == .rejected
+                                    ZStack(alignment: .topTrailing) {
+                                        Button {
+                                            selectedItemID = item.id
+                                        } label: {
+                                            ZStack(alignment: .bottomLeading) {
+                                                ThumbnailView(path: item.thumbnailPath, format: item.format)
+                                                    .frame(height: 120)
+                                                    .frame(maxWidth: .infinity)
+                                                    .clipped()
+                                                    .opacity(isRej ? 0.4 : 1.0)
+
+                                                LinearGradient(
+                                                    colors: [.clear, .black.opacity(0.75)],
+                                                    startPoint: .center,
+                                                    endPoint: .bottom
+                                                )
+
+                                                HStack(spacing: 4) {
+                                                    FormatBadge(format: item.format)
+                                                    if item.queuedForLightroom {
+                                                        Image(systemName: item.uploadedToLightroom ? "checkmark.icloud.fill" : "sparkles")
+                                                            .font(.system(size: 10))
+                                                            .foregroundStyle(item.uploadedToLightroom ? .cyan : .orange)
+                                                    } else if item.queuedForGoogleDrive {
+                                                        Image(systemName: item.uploadedToGoogleDrive ? "checkmark.icloud.fill" : "icloud.and.arrow.up")
+                                                            .font(.system(size: 10))
+                                                            .foregroundStyle(item.uploadedToGoogleDrive ? .green : .cyan)
+                                                    }
+                                                    if item.hadGeotag {
+                                                        Image(systemName: "location.fill")
+                                                            .font(.system(size: 9))
+                                                            .foregroundStyle(.green)
+                                                    }
+                                                }
+                                                .padding(6)
+                                            }
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            manager.setCurationFlag(itemID: item.id, flag: .favorite)
+                                        } label: {
+                                            Image(systemName: isFav ? "star.fill" : "star")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(isFav ? .black : .white)
+                                                .padding(5)
+                                                .background(isFav ? Color.yellow : Color.black.opacity(0.5), in: Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .padding(5)
+                                    }
+                                }
+                            }
+                            .padding(10)
+                        }
                     }
                 }
             }
@@ -88,8 +165,14 @@ struct GalleryView: View {
             .sheet(isPresented: $showBatchShare) {
                 ActivityShareSheet(items: manager.shareableLocalRAWURLs())
             }
-            .sheet(item: $selectedItem) { item in
-                MediaDetailSheet(item: item)
+            .sheet(isPresented: Binding(
+                get: { selectedItemID != nil },
+                set: { if !$0 { selectedItemID = nil } }
+            )) {
+                if let id = selectedItemID,
+                   let liveItem = manager.transferredItems.first(where: { $0.id == id }) {
+                    MediaDetailSheet(item: liveItem)
+                }
             }
         }
     }
@@ -102,6 +185,9 @@ private struct MediaDetailSheet: View {
 
     var body: some View {
         let theme = manager.settings.appTheme
+        let isFav = item.curationFlag == .favorite
+        let isRej = item.curationFlag == .rejected
+
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
@@ -110,6 +196,32 @@ private struct MediaDetailSheet: View {
                         .frame(maxHeight: 360)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
 
+                    HStack(spacing: 12) {
+                        Button {
+                            manager.setCurationFlag(itemID: item.id, flag: .favorite)
+                        } label: {
+                            Label(
+                                isFav ? "Favoritada ★" : (item.pendingApprovalForCloud ? "Aprovar e Subir ★" : "Favoritar"),
+                                systemImage: isFav ? "star.fill" : "star"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(isFav ? .yellow : .gray.opacity(0.35))
+                        .foregroundStyle(isFav ? .black : .primary)
+
+                        Button {
+                            manager.setCurationFlag(itemID: item.id, flag: .rejected)
+                        } label: {
+                            Label(isRej ? "Rejeitada" : "Rejeitar", systemImage: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(isRej ? .red : .gray.opacity(0.35))
+                    }
+
                     VStack(alignment: .leading, spacing: 10) {
                         detailRow("Arquivo", item.filename)
                         detailRow("Formato", item.format.rawValue)
@@ -117,10 +229,13 @@ private struct MediaDetailSheet: View {
                         detailRow("Velocidade", String(format: "%.1f MB/s (%.2fs)", item.speedMBps, item.durationSeconds))
                         detailRow("Recebido às", item.timestamp.formatted(date: .omitted, time: .standard))
                         detailRow("Destino", item.savedDestinationLabel)
+                        if item.queuedForLightroom {
+                            detailRow("Adobe Lightroom", item.uploadedToLightroom ? "Enviado ✓" : "Na fila / Enviando")
+                        }
                         if item.queuedForGoogleDrive {
                             detailRow("Google Drive", item.uploadedToGoogleDrive ? "Enviado ✓" : "Na fila / Enviando")
                         }
-                        detailRow("GPS (Geotag)", item.hadGeotag ? "Adicionado" : "Não")
+                        detailRow("GPS (Geotag)", item.hadGeotag ? "Adicionado ✓" : "Não")
                         if let error = item.errorMessage {
                             detailRow("Aviso", error)
                         }

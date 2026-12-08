@@ -12,7 +12,7 @@ O **CanonDrop** transforma seu **iPhone** ou **tablet/celular Android** em um es
 | **CCAPI via Activation Tool** *(ativação única por USB)* | Todos os recursos CCAPI acima após habilitar 1× no PC/Mac | EOS R5, R6, RP, 1D X Mark III, 90D, M6 Mark II, PowerShot G7 X Mark III, G5 X Mark II, SX70 HS |
 | **FTP Universal** | Transferência automática ultrarrápida em 2º plano para Galeria + Lightroom + Google Drive | Todas as Canon EOS com Wi-Fi FTP ou transmissor WFT (e qualquer câmera com cliente FTP padrão) |
 
-> **Importante:** câmeras Canon executam **1 função de rede por vez** (CCAPI **ou** FTP) e aceitam **1 aparelho conectado por vez** na CCAPI. Se for trocar do iPhone para o tablet, toque em **Desconectar** no primeiro aparelho antes.
+> **Dica de Ouro (iPhone + Tablet conectados ao mesmo tempo!):** nas Canon mais novas (ex.: EOS R5 Mark II), se a **Autenticação de usuário** estiver ligada no CCAPI, a câmera trava a sessão em **1 único aparelho** (devolvendo `HTTP 403 Not access` para o segundo). Ao **desativar a autenticação (modo anônimo)** na câmera, você pode conectar **iPhone e Tablet ao mesmo tempo** na mesma rede Wi-Fi sem conflito! O CanonDrop também detecta automaticamente `HTTPS:443` ↔ `HTTP:8080` e **reconecta sozinho** após standby ou troca de bateria.
 
 ---
 
@@ -66,13 +66,23 @@ Abra **Ajustes → aba Câmera**:
 
 ---
 
-## 5. Configurando o Adobe Lightroom Cloud (API Oficial)
+## 5. Configurando o Adobe Lightroom Cloud (API Oficial + GPS em cRAW)
 
 Abra **Ajustes → aba Lightroom**:
-1. Insira o **Adobe Client ID (API Key)** criado no [Adobe Developer Console](https://developer.adobe.com/console) (com o serviço **Lightroom API** / escopo `lr_partner_apis` e Redirect URI `cloud.tsbp.canondrop:/lightroomredirect`).
-2. Toque em **Conectar Conta Adobe** e faça login com sua conta Adobe Creative Cloud (requer assinatura ativa do Lightroom com nuvem).
-3. Escolha o nome do **Álbum no Lightroom** (ex.: `CanonDrop`) e se deseja enviar apenas RAW ou todos os formatos.
-4. Pronto! Cada foto tirada entra na fila persistente e sobe direto para o seu Lightroom na nuvem.
+1. Toque em **Conectar Conta Adobe Lightroom** e faça login com sua conta Adobe Creative Cloud (requer assinatura ativa do Lightroom com nuvem).
+2. **Escolher Álbum por evento/ensaio:** crie o álbum no app Adobe Lightroom (ex.: `casamento - oliver`) e selecione ele pelo botão **Escolher Álbum do Lightroom** (ou diretamente pelo atalho **`LR: <Álbum>`** no topo da tela **Receptor**!).
+3. **Onde ver as fotos:**
+   - **Lightroom Mobile / Web:** em **Todas as fotos** e dentro do álbum escolhido.
+   - **Lightroom Classic (PC/Mac):** em **Todas as fotografias sincronizadas** e em **Coleções → Do Lightroom**.
+4. **Geotagging GPS automático (até em `.CR3`!):** ative o GPS em **Ajustes → Câmera** (confira o selo **`GPS ✓`** no topo do Receptor). O CanonDrop embute as coordenadas diretamente no **EXIF** (JPEG/HEIF) e no bloco **XMP in-place** dos arquivos **Canon cRAW (`.CR3`)** sem alterar nenhum offset do RAW — o GPS aparece nativamente no Lightroom Cloud e Classic!
+
+---
+
+## 5.1 Curadoria Instantânea no Tether (★ Favoritar / ✕ Rejeitar)
+
+- No **Receptor** (Tether Preview do Tablet) ou na **Galeria**, toque em **★** para favoritar ou **✕** para rejeitar fotos na hora — ideal para mostrar ao cliente ou selecionar cliques em eventos.
+- Use os filtros no topo da Galeria (**Todas**, **★ Favoritas**, **RAW**, **JPG / HEIF**, **✕ Rejeitadas**).
+- **Modo Aprovação (opcional):** em **Ajustes → Câmera**, ative *"Curadoria: aprovar (★) antes de subir pro Lightroom/Drive"* se quiser que as fotos aguardem revisão local e só subam para a nuvem quando você tocar em **★**!
 
 ---
 

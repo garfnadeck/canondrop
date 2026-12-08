@@ -49,6 +49,7 @@ data class CcapiState(
     val isConnected: Boolean = false,
     val isConnecting: Boolean = false,
     val isScanning: Boolean = false,
+    val isReconnecting: Boolean = false,
     val cameraName: String = "Câmera Canon EOS",
     val batteryLevel: String = "--",
     val shootingMode: String = "",
@@ -168,9 +169,14 @@ class CcapiClient(
     private var digestChallenge: DigestChallenge? = null
     @Volatile
     private var isDownloadingContent: Boolean = false
+    @Volatile
+    private var userRequestedDisconnect: Boolean = false
+    @Volatile
+    private var lastAutoStartLiveView: Boolean = false
     private var liveViewJob: Job? = null
     private var eventPollingJob: Job? = null
     private var statusJob: Job? = null
+    private var reconnectJob: Job? = null
     private var lastEventPollNs: Long = 0L
 
     private val trustAllSslContext: SSLContext = SSLContext.getInstance("TLS").apply {
@@ -381,10 +387,13 @@ class CcapiClient(
     }
 
     fun connect(autoStartLiveView: Boolean = true) {
-        scope.launch { connectInternal(autoStartLiveView) }
+        userRequestedDisconnect = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+        scope.launch { connectInternal(autoStartLiveView, isReconnectAttempt = false) }
     }
 
-    private suspend fun connectInternal(autoStartLiveView: Boolean) {
+    private suspend fun connectInternal(autoStartLiveView: Boolean, isReconnectAttempt: Boolean = false) {
         val ip = sanitizeHost(settings.current.ccapiCameraIp)
         settings.update { it.copy(ccapiCameraIp = ip) }
         if (ip.isBlank()) {
@@ -392,11 +401,17 @@ class CcapiClient(
             return
         }
 
-        disconnectInternal(sendOff = false)
+        disconnectInternal(sendOff = false, keepReconnectingState = isReconnectAttempt)
         digestChallenge = null
         isDownloadingContent = false
         onProgress(null)
-        _state.update { it.copy(isConnecting = true, connectionError = null) }
+        _state.update {
+            it.copy(
+                isConnecting = !isReconnectAttempt,
+                isReconnecting = isReconnectAttempt,
+                connectionError = if (isReconnectAttempt) it.connectionError else null
+            )
+        }
 
         runCatching {
             var res: HttpResult
@@ -429,7 +444,13 @@ class CcapiClient(
             pollingUnsupported = false
             cachedContentsRootPath = null
 
-            _state.update { it.copy(isConnected = true, isConnecting = false, connectionError = null) }
+            userRequestedDisconnect = false
+            lastAutoStartLiveView = autoStartLiveView
+            if (!isReconnectAttempt) {
+                reconnectJob?.cancel()
+                reconnectJob = null
+            }
+            _state.update { it.copy(isConnected = true, isConnecting = false, isReconnecting = false, connectionError = null) }
             val contentsEp = endpointsBySuffix["contents"]?.firstOrNull() ?: "none"
             val pollingEp = endpointsBySuffix["event/polling"]?.firstOrNull() ?: "none"
             val storageEp = endpointsBySuffix["devicestatus/storage"]?.firstOrNull() ?: "none"
@@ -449,16 +470,46 @@ class CcapiClient(
                 startBackgroundEventPollingIfNeeded()
             }
         }.onFailure { err ->
-            _state.update { it.copy(isConnected = false, isConnecting = false, connectionError = err.message) }
-            onLog("CCAPI erro: ${err.message}")
+            if (!isReconnectAttempt) {
+                _state.update { it.copy(isConnected = false, isConnecting = false, isReconnecting = false, connectionError = err.message) }
+                onLog("CCAPI erro: ${err.message}")
+            } else {
+                _state.update { it.copy(isConnected = false, isConnecting = false) }
+            }
         }
     }
 
     fun disconnect() {
-        scope.launch { disconnectInternal(sendOff = _state.value.isConnected) }
+        userRequestedDisconnect = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        scope.launch { disconnectInternal(sendOff = _state.value.isConnected, keepReconnectingState = false) }
     }
 
-    private fun disconnectInternal(sendOff: Boolean) {
+    private fun triggerAutoReconnect(reason: String) {
+        if (userRequestedDisconnect || !settings.current.ccapiAutoReconnect) return
+        if (reconnectJob?.isActive == true) return
+        onLog("CCAPI desconectada ($reason) — iniciando reconexão automática...")
+        disconnectInternal(sendOff = false, keepReconnectingState = true)
+        _state.update {
+            it.copy(
+                isReconnecting = true,
+                connectionError = "Câmera em standby/desligada — reconectando automaticamente..."
+            )
+        }
+        reconnectJob = scope.launch {
+            while (isActive && !userRequestedDisconnect && settings.current.ccapiAutoReconnect && !_state.value.isConnected) {
+                delay(4500)
+                if (userRequestedDisconnect || !settings.current.ccapiAutoReconnect) break
+                connectInternal(autoStartLiveView = lastAutoStartLiveView, isReconnectAttempt = true)
+            }
+            if (!_state.value.isConnected) {
+                _state.update { it.copy(isReconnecting = false) }
+            }
+        }
+    }
+
+    private fun disconnectInternal(sendOff: Boolean, keepReconnectingState: Boolean = false) {
         liveViewJob?.cancel()
         liveViewJob = null
         eventPollingJob?.cancel()
@@ -480,6 +531,7 @@ class CcapiClient(
                 isConnected = false,
                 isConnecting = false,
                 isScanning = false,
+                isReconnecting = if (keepReconnectingState) it.isReconnecting else false,
                 isLiveViewActive = false,
                 currentFrame = null,
                 fps = 0.0
@@ -618,6 +670,7 @@ class CcapiClient(
         onLog("CCAPI Auto-Sync: monitorando cartões em 2º plano (sem Live View)...")
         eventPollingJob = scope.launch {
             var tick = 0
+            var heartbeatFails = 0
             while (isActive && _state.value.isConnected && !_state.value.isLiveViewActive) {
                 if (settings.current.ccapiAutoDownload) {
                     val fromEvents = pollAddedContentsOnce(discardOnly = false)
@@ -628,6 +681,21 @@ class CcapiClient(
                         val fromCards = scanCardsForNewFiles(snapshotOnly = false)
                         for (path in fromCards) {
                             downloadContent(path)
+                        }
+                    }
+                    if (tick > 0 && tick % 5 == 0 && !isDownloadingContent) {
+                        val alive = runCatching {
+                            val hb = executeAuthenticated("${baseUrl()}/ccapi", "GET", null, 2500)
+                            hb.code in 200..499
+                        }.getOrDefault(false)
+                        if (alive) {
+                            heartbeatFails = 0
+                        } else {
+                            heartbeatFails++
+                            if (heartbeatFails >= 2) {
+                                triggerAutoReconnect("câmera inacessível no Wi-Fi")
+                                break
+                            }
                         }
                     }
                     tick++
@@ -1109,10 +1177,14 @@ class CcapiClient(
                 _state.update { it.copy(liveViewStatus = "Reconectando: ${e.message}") }
                 if (consecutiveErrors == 1) onLog("CCAPI Live View erro temporário: ${e.message}")
                 if (consecutiveErrors >= 15) {
-                    sendLiveViewConfig(
+                    val ok = sendLiveViewConfig(
                         _state.value.liveViewSize.apiValue,
                         if (_state.value.cameraDisplayOn) "on" else "off"
                     )
+                    if (!ok && settings.current.ccapiAutoReconnect && !userRequestedDisconnect) {
+                        triggerAutoReconnect("Live View interrompido")
+                        break
+                    }
                     consecutiveErrors = 0
                 }
                 delay(250)

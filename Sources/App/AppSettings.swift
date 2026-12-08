@@ -289,6 +289,14 @@ final class AppSettings {
         didSet { defaults.set(ccapiAutoDownload, forKey: "ccapiAutoDownload") }
     }
 
+    var ccapiAutoReconnect: Bool {
+        didSet { defaults.set(ccapiAutoReconnect, forKey: "ccapiAutoReconnect") }
+    }
+
+    var curationApprovalBeforeCloud: Bool {
+        didSet { defaults.set(curationApprovalBeforeCloud, forKey: "curationApprovalBeforeCloud") }
+    }
+
     // YouTube / RTMP Live Streaming Settings
     var rtmpServerURL: String {
         didSet { defaults.set(rtmpServerURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "rtmpServerURL") }
@@ -380,6 +388,8 @@ final class AppSettings {
         self.ccapiUsername = defaults.string(forKey: "ccapiUsername") ?? ""
         self.ccapiPassword = defaults.string(forKey: "ccapiPassword") ?? ""
         self.ccapiAutoDownload = defaults.object(forKey: "ccapiAutoDownload") as? Bool ?? true
+        self.ccapiAutoReconnect = defaults.object(forKey: "ccapiAutoReconnect") as? Bool ?? true
+        self.curationApprovalBeforeCloud = defaults.object(forKey: "curationApprovalBeforeCloud") as? Bool ?? false
 
         self.rtmpServerURL = defaults.string(forKey: "rtmpServerURL") ?? "rtmps://a.rtmps.youtube.com/live2"
         self.rtmpStreamKey = defaults.string(forKey: "rtmpStreamKey") ?? ""

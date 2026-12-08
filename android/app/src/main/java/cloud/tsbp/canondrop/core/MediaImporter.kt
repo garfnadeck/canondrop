@@ -48,6 +48,12 @@ enum class MediaFormat(val label: String) {
     }
 }
 
+enum class CurationFlag {
+    NONE,
+    FAVORITE,
+    REJECTED
+}
+
 data class TransferredItem(
     val id: String = UUID.randomUUID().toString(),
     val filename: String,
@@ -63,6 +69,12 @@ data class TransferredItem(
     val uploadedToGoogleDrive: Boolean = false,
     val queuedForLightroom: Boolean = false,
     val uploadedToLightroom: Boolean = false,
+    val hadGeotag: Boolean = false,
+    val curationFlag: CurationFlag = CurationFlag.NONE,
+    val pendingApprovalForCloud: Boolean = false,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val altitude: Double? = null,
     val errorMessage: String? = null
 ) {
     val speedMBps: Double
@@ -85,8 +97,10 @@ class MediaImporter(private val context: Context) {
         val format = MediaFormat.detect(completed.filename)
 
         // Losslessly inject EXIF GPS (JPEG/HEIF) or in-place XMP GPS (Canon .CR3) BEFORE saving or cloud upload
+        var hadGeotag = false
         if (settings.geotagPhotos && location != null) {
             val stamped = Cr3GpsInjector.injectGps(completed.tempFile, format, location)
+            hadGeotag = stamped
             if (stamped) {
                 onLog?.invoke("GPS gravado em ${completed.filename} (${"%.5f".format(Locale.US, location.latitude)}, ${"%.5f".format(Locale.US, location.longitude)})")
             }
@@ -99,29 +113,42 @@ class MediaImporter(private val context: Context) {
         var mediaStoreUri: String? = null
         var queuedDrive = false
         var queuedLr = false
+        var pendingApproval = false
         val labels = mutableListOf<String>()
         var errorMsg: String? = null
 
         if (format == MediaFormat.RAW && settings.rawDestination != RawDestination.FOLLOW_GENERAL) {
             when (settings.rawDestination) {
                 RawDestination.GOOGLE_DRIVE -> {
-                    val queued = enqueueToDrive(completed.tempFile, completed.filename, effectiveByteCount)
-                    if (queued != null) {
-                        localFilePath = queued.absolutePath
-                        queuedDrive = true
-                        labels.add("Google Drive")
+                    if (settings.curationApprovalBeforeCloud) {
+                        localFilePath = copyToLocalAppFolder(completed.tempFile, completed.filename, "PendingApproval").absolutePath
+                        pendingApproval = true
+                        labels.add("Aguardando ★ (Drive)")
                     } else {
-                        errorMsg = "Falha ao enfileirar no Google Drive"
+                        val queued = enqueueToDrive(completed.tempFile, completed.filename, effectiveByteCount)
+                        if (queued != null) {
+                            localFilePath = queued.absolutePath
+                            queuedDrive = true
+                            labels.add("Google Drive")
+                        } else {
+                            errorMsg = "Falha ao enfileirar no Google Drive"
+                        }
                     }
                 }
                 RawDestination.ADOBE_LIGHTROOM -> {
-                    val queued = enqueueToLightroom(completed.tempFile, completed.filename, effectiveByteCount, location)
-                    if (queued != null) {
-                        localFilePath = queued.absolutePath
-                        queuedLr = true
-                        labels.add("Adobe Lightroom")
+                    if (settings.curationApprovalBeforeCloud) {
+                        localFilePath = copyToLocalAppFolder(completed.tempFile, completed.filename, "PendingApproval").absolutePath
+                        pendingApproval = true
+                        labels.add("Aguardando ★ (Lightroom)")
                     } else {
-                        errorMsg = "Falha ao enfileirar no Adobe Lightroom"
+                        val queued = enqueueToLightroom(completed.tempFile, completed.filename, effectiveByteCount, location)
+                        if (queued != null) {
+                            localFilePath = queued.absolutePath
+                            queuedLr = true
+                            labels.add("Adobe Lightroom")
+                        } else {
+                            errorMsg = "Falha ao enfileirar no Adobe Lightroom"
+                        }
                     }
                 }
                 RawDestination.EXTERNAL_FOLDER -> {
@@ -184,18 +211,34 @@ class MediaImporter(private val context: Context) {
             }
 
             if (settings.googleDriveSyncAllFormats) {
-                val queued = enqueueToDrive(completed.tempFile, completed.filename, effectiveByteCount)
-                if (queued != null) {
-                    queuedDrive = true
-                    labels.add("Google Drive")
+                if (settings.curationApprovalBeforeCloud) {
+                    if (localFilePath == null) {
+                        localFilePath = copyToLocalAppFolder(completed.tempFile, completed.filename, "PendingApproval").absolutePath
+                    }
+                    pendingApproval = true
+                    labels.add("Aguardando ★ (Drive)")
+                } else {
+                    val queued = enqueueToDrive(completed.tempFile, completed.filename, effectiveByteCount)
+                    if (queued != null) {
+                        queuedDrive = true
+                        labels.add("Google Drive")
+                    }
                 }
             }
 
             if (settings.lightroomSyncAllFormats) {
-                val queued = enqueueToLightroom(completed.tempFile, completed.filename, effectiveByteCount, location)
-                if (queued != null) {
-                    queuedLr = true
-                    labels.add("Adobe Lightroom")
+                if (settings.curationApprovalBeforeCloud) {
+                    if (localFilePath == null) {
+                        localFilePath = copyToLocalAppFolder(completed.tempFile, completed.filename, "PendingApproval").absolutePath
+                    }
+                    pendingApproval = true
+                    labels.add("Aguardando ★ (Lightroom)")
+                } else {
+                    val queued = enqueueToLightroom(completed.tempFile, completed.filename, effectiveByteCount, location)
+                    if (queued != null) {
+                        queuedLr = true
+                        labels.add("Adobe Lightroom")
+                    }
                 }
             }
         }
@@ -205,7 +248,7 @@ class MediaImporter(private val context: Context) {
         TransferredItem(
             filename = completed.filename,
             format = format,
-            byteCount = completed.byteCount,
+            byteCount = effectiveByteCount,
             durationSeconds = completed.durationSeconds,
             destinationLabel = labels.ifEmpty { listOf("Pasta Local") }.joinToString(" + "),
             localFilePath = localFilePath,
@@ -213,6 +256,11 @@ class MediaImporter(private val context: Context) {
             mediaStoreUri = mediaStoreUri,
             queuedForGoogleDrive = queuedDrive,
             queuedForLightroom = queuedLr,
+            hadGeotag = hadGeotag,
+            pendingApprovalForCloud = pendingApproval,
+            latitude = location?.latitude,
+            longitude = location?.longitude,
+            altitude = location?.takeIf { it.hasAltitude() }?.altitude,
             errorMessage = errorMsg
         )
     }

@@ -23,20 +23,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,11 +72,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.tsbp.canondrop.core.CurationFlag
+import cloud.tsbp.canondrop.core.MediaFormat
 import cloud.tsbp.canondrop.core.TransferRepository
 import cloud.tsbp.canondrop.core.TransferredItem
 import cloud.tsbp.canondrop.ui.theme.CanonRed
 import cloud.tsbp.canondrop.ui.theme.StatusCyan
 import cloud.tsbp.canondrop.ui.theme.StatusGreen
+import cloud.tsbp.canondrop.ui.theme.StatusOrange
 import cloud.tsbp.canondrop.ui.theme.StudioCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -113,21 +124,49 @@ private object GalleryThumbnailCache {
     }
 }
 
+private enum class GalleryFilter(val label: String) {
+    ALL("Todas"),
+    FAVORITES("★ Favoritas"),
+    RAW("RAW"),
+    JPEG("JPG / HEIF"),
+    REJECTED("✕ Rejeitadas")
+}
+
 @Composable
 fun GalleryScreen(repository: TransferRepository) {
     val uiState by repository.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var selectedItem by remember { mutableStateOf<TransferredItem?>(null) }
+    var selectedItemId by remember { mutableStateOf<String?>(null) }
+    var activeFilter by remember { mutableStateOf(GalleryFilter.ALL) }
 
-    if (selectedItem != null) {
-        TetherPhotoViewerDialog(item = selectedItem!!, onDismiss = { selectedItem = null })
+    val selectedItem = remember(selectedItemId, uiState.items) {
+        selectedItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
     }
 
+    if (selectedItem != null) {
+        TetherPhotoViewerDialog(
+            item = selectedItem,
+            onDismiss = { selectedItemId = null },
+            onSetFlag = { flag -> repository.setCurationFlag(selectedItem.id, flag) }
+        )
+    }
+
+    val filteredItems = remember(uiState.items, activeFilter) {
+        when (activeFilter) {
+            GalleryFilter.ALL -> uiState.items.filter { it.curationFlag != CurationFlag.REJECTED }
+            GalleryFilter.FAVORITES -> uiState.items.filter { it.curationFlag == CurationFlag.FAVORITE }
+            GalleryFilter.RAW -> uiState.items.filter { it.format == MediaFormat.RAW }
+            GalleryFilter.JPEG -> uiState.items.filter { it.format == MediaFormat.JPEG || it.format == MediaFormat.HEIF }
+            GalleryFilter.REJECTED -> uiState.items.filter { it.curationFlag == CurationFlag.REJECTED }
+        }
+    }
+
+    val favCount = remember(uiState.items) { uiState.items.count { it.curationFlag == CurationFlag.FAVORITE } }
     val rawFiles = remember(uiState.items) { repository.shareableLocalRawFiles() }
 
     Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -156,10 +195,32 @@ fun GalleryScreen(repository: TransferRepository) {
             }
         }
 
-        if (uiState.items.isEmpty()) {
+        if (uiState.items.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GalleryFilter.entries.forEach { f ->
+                    val label = if (f == GalleryFilter.FAVORITES && favCount > 0) "★ Favoritas ($favCount)" else f.label
+                    FilterChip(
+                        selected = activeFilter == f,
+                        onClick = { activeFilter = f },
+                        label = { Text(label, fontSize = 12.sp) }
+                    )
+                }
+            }
+        }
+
+        if (filteredItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "As fotos recebidas da sua câmera Canon aparecerão aqui com zoom 8x para conferência de foco.",
+                    if (uiState.items.isEmpty())
+                        "As fotos recebidas da sua câmera Canon aparecerão aqui com zoom 8x e curadoria ★ para conferência de foco."
+                    else
+                        "Nenhuma foto neste filtro (${activeFilter.label}).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp
                 )
@@ -172,13 +233,14 @@ fun GalleryScreen(repository: TransferRepository) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(
-                    items = uiState.items,
+                    items = filteredItems,
                     key = { it.id },
                     contentType = { "photo_tile" }
                 ) { item ->
                     GalleryPhotoTile(
                         item = item,
-                        onClick = { selectedItem = item }
+                        onClick = { selectedItemId = item.id },
+                        onToggleFavorite = { repository.setCurationFlag(item.id, CurationFlag.FAVORITE) }
                     )
                 }
             }
@@ -189,7 +251,8 @@ fun GalleryScreen(repository: TransferRepository) {
 @Composable
 private fun GalleryPhotoTile(
     item: TransferredItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit
 ) {
     val path = item.previewImagePath
     val cachedInitial = remember(path) { path?.let { GalleryThumbnailCache.get(it) } }
@@ -205,6 +268,9 @@ private fun GalleryPhotoTile(
         }
     }
 
+    val isFav = item.curationFlag == CurationFlag.FAVORITE
+    val isRej = item.curationFlag == CurationFlag.REJECTED
+
     Box(
         modifier = Modifier
             .aspectRatio(1.35f)
@@ -217,9 +283,39 @@ private fun GalleryPhotoTile(
                 bitmap = thumb!!,
                 contentDescription = item.filename,
                 contentScale = ContentScale.Crop,
+                alpha = if (isRej) 0.4f else 1f,
                 modifier = Modifier.fillMaxSize()
             )
         }
+
+        // Top-right quick favorite / rejected badge
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (isRej) {
+                Surface(shape = CircleShape, color = CanonRed.copy(alpha = 0.85f)) {
+                    Icon(Icons.Default.Close, contentDescription = "Rejeitada", tint = Color.White, modifier = Modifier.padding(4.dp).size(14.dp))
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (isFav) Color(0xFFFFC107) else Color.Black.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite)
+            ) {
+                Icon(
+                    if (isFav) Icons.Default.Star else Icons.Default.StarOutline,
+                    contentDescription = "Favoritar",
+                    tint = if (isFav) Color.Black else Color.White,
+                    modifier = Modifier.padding(4.dp).size(15.dp)
+                )
+            }
+        }
+
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -238,7 +334,23 @@ private fun GalleryPhotoTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (item.queuedForGoogleDrive) {
+            if (item.hadGeotag) {
+                Icon(
+                    Icons.Default.LocationOn,
+                    contentDescription = "GPS",
+                    tint = StatusGreen,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+            }
+            if (item.queuedForLightroom) {
+                Icon(
+                    if (item.uploadedToLightroom) Icons.Default.CloudDone else Icons.Default.CloudUpload,
+                    contentDescription = null,
+                    tint = if (item.uploadedToLightroom) StatusCyan else StatusOrange,
+                    modifier = Modifier.size(15.dp)
+                )
+            } else if (item.queuedForGoogleDrive) {
                 Icon(
                     if (item.uploadedToGoogleDrive) Icons.Default.CloudDone else Icons.Default.CloudUpload,
                     contentDescription = null,
@@ -251,7 +363,11 @@ private fun GalleryPhotoTile(
 }
 
 @Composable
-fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
+fun TetherPhotoViewerDialog(
+    item: TransferredItem,
+    onDismiss: () -> Unit,
+    onSetFlag: ((CurationFlag) -> Unit)? = null
+) {
     val context = LocalContext.current
     val path = item.previewImagePath
     val fullBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = path) {
@@ -333,6 +449,49 @@ fun TetherPhotoViewerDialog(item: TransferredItem, onDismiss: () -> Unit) {
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White)
+                }
+            }
+
+            // Bottom Curation Action Bar (★ Favoritar / ✕ Rejeitar)
+            if (onSetFlag != null) {
+                val isFav = item.curationFlag == CurationFlag.FAVORITE
+                val isRej = item.curationFlag == CurationFlag.REJECTED
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { onSetFlag(CurationFlag.FAVORITE) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFav) Color(0xFFFFC107) else Color(0xFF2A2A32),
+                            contentColor = if (isFav) Color.Black else Color.White
+                        )
+                    ) {
+                        Icon(if (isFav) Icons.Default.Star else Icons.Default.StarOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (isFav) "Favoritada ★"
+                            else if (item.pendingApprovalForCloud) "Aprovar e Subir ★"
+                            else "Favoritar",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Button(
+                        onClick = { onSetFlag(CurationFlag.REJECTED) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isRej) CanonRed else Color(0xFF2A2A32),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isRej) "Rejeitada" else "Rejeitar", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

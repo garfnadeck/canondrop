@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Observation
 import Photos
@@ -117,11 +118,15 @@ final class TransferManager {
 
         ccapi.onTransferProgress = { [weak self] progress in
             Task { @MainActor in
-                self?.activeTransfer = ActiveTransferState(
-                    filename: progress.filename,
-                    bytesReceived: progress.bytesReceived,
-                    bytesPerSecond: progress.bytesPerSecond
-                )
+                if let progress {
+                    self?.activeTransfer = ActiveTransferState(
+                        filename: progress.filename,
+                        bytesReceived: progress.bytesReceived,
+                        bytesPerSecond: progress.bytesPerSecond
+                    )
+                } else {
+                    self?.activeTransfer = nil
+                }
             }
         }
 
@@ -303,6 +308,56 @@ final class TransferManager {
         return urls
     }
 
+    func setCurationFlag(itemID: UUID, flag: CurationFlag) {
+        guard let idx = transferredItems.firstIndex(where: { $0.id == itemID }) else { return }
+        let current = transferredItems[idx]
+        let nextFlag: CurationFlag = (current.curationFlag == flag) ? .none : flag
+        transferredItems[idx].curationFlag = nextFlag
+
+        // When curation approval mode is active, tapping ★ immediately sends the photo to cloud
+        if nextFlag == .favorite && current.pendingApprovalForCloud,
+           let fileURL = current.savedFileURL,
+           FileManager.default.fileExists(atPath: fileURL.path) {
+            let wantLR = (current.format == .raw && settings.rawDestination == .adobeLightroom) ||
+                (current.format != .raw && settings.lightroomSyncAllFormats)
+            let wantDrive = (current.format == .raw && settings.rawDestination == .googleDrive) ||
+                (current.format != .raw && settings.googleDriveSyncAllFormats)
+
+            let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? UInt64) ?? current.byteCount
+            let loc: CLLocation? = {
+                if let lat = current.latitude, let lon = current.longitude {
+                    return CLLocation(
+                        coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+                        altitude: current.altitude ?? 0,
+                        horizontalAccuracy: 10,
+                        verticalAccuracy: current.altitude != nil ? 10 : -1,
+                        timestamp: current.timestamp
+                    )
+                }
+                return nil
+            }()
+
+            var labels: [String] = []
+            if wantLR && !current.queuedForLightroom {
+                if lightroomSync.enqueueFile(from: fileURL, originalFilename: current.filename, byteCount: size, location: loc) != nil {
+                    transferredItems[idx].queuedForLightroom = true
+                    labels.append("Adobe Lightroom")
+                }
+            }
+            if wantDrive && !current.queuedForGoogleDrive {
+                if driveSync.enqueueFile(from: fileURL, originalFilename: current.filename, byteCount: size) != nil {
+                    transferredItems[idx].queuedForGoogleDrive = true
+                    labels.append("Google Drive")
+                }
+            }
+            if !labels.isEmpty {
+                transferredItems[idx].pendingApprovalForCloud = false
+                transferredItems[idx].savedDestinationLabel = labels.joined(separator: " + ")
+                appendLog("★ Aprovada \(current.filename) → enviada para \(transferredItems[idx].savedDestinationLabel)")
+            }
+        }
+    }
+
     // MARK: - File Import Pipeline
 
     private func handleCompletedFile(_ completed: FTPCompletedFile) async {
@@ -328,6 +383,7 @@ final class TransferManager {
             organizeByDate: settings.googleDriveOrganizeByDate,
             syncAllToGoogleDrive: settings.googleDriveSyncAllFormats,
             syncAllToLightroom: settings.lightroomSyncAllFormats,
+            curationApprovalBeforeCloud: settings.curationApprovalBeforeCloud,
             location: location,
             enqueueToGoogleDrive: { [weak driveSync] url, filename, byteCount in
                 driveSync?.enqueueFile(from: url, originalFilename: filename, byteCount: byteCount)

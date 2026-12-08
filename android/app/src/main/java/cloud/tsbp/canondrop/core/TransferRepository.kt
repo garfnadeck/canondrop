@@ -187,6 +187,81 @@ class TransferRepository(private val appContext: Context) {
             .filter { it.exists() }
     }
 
+    fun setCurationFlag(itemId: String, flag: CurationFlag) {
+        val current = _uiState.value.items.firstOrNull { it.id == itemId } ?: return
+        val nextFlag = if (current.curationFlag == flag) CurationFlag.NONE else flag
+
+        val immediateUpdate = current.copy(curationFlag = nextFlag)
+        _uiState.update { st ->
+            st.copy(
+                items = st.items.map { if (it.id == itemId) immediateUpdate else it },
+                latestTetherItem = if (st.latestTetherItem?.id == itemId) immediateUpdate else st.latestTetherItem
+            )
+        }
+
+        // When Curation approval mode is active, tapping ★ immediately sends the photo to configured cloud(s)
+        if (nextFlag == CurationFlag.FAVORITE && current.pendingApprovalForCloud) {
+            scope.launch {
+                val file = current.localFilePath?.let(::File)?.takeIf { it.exists() } ?: return@launch
+                val s = settings.current
+                var qDrive = current.queuedForGoogleDrive
+                var qLr = current.queuedForLightroom
+                val newLabels = mutableListOf<String>()
+
+                val wantLr = (current.format == MediaFormat.RAW && s.rawDestination == cloud.tsbp.canondrop.data.RawDestination.ADOBE_LIGHTROOM) ||
+                    (current.format != MediaFormat.RAW && s.lightroomSyncAllFormats)
+                val wantDrive = (current.format == MediaFormat.RAW && s.rawDestination == cloud.tsbp.canondrop.data.RawDestination.GOOGLE_DRIVE) ||
+                    (current.format != MediaFormat.RAW && s.googleDriveSyncAllFormats)
+
+                if (wantLr && !qLr) {
+                    val enq = lightroomSync.enqueueFile(
+                        sourceFile = file,
+                        originalFilename = current.filename,
+                        byteCount = file.length(),
+                        latitude = current.latitude,
+                        longitude = current.longitude,
+                        altitude = current.altitude
+                    )
+                    if (enq != null) {
+                        qLr = true
+                        newLabels.add("Adobe Lightroom")
+                    }
+                }
+                if (wantDrive && !qDrive) {
+                    val enq = driveSync.enqueueFile(file, current.filename, file.length())
+                    if (enq != null) {
+                        qDrive = true
+                        newLabels.add("Google Drive")
+                    }
+                }
+                if (qLr || qDrive) {
+                    val finalLabel = newLabels.joinToString(" + ").ifEmpty { current.destinationLabel }
+                    _uiState.update { st ->
+                        st.copy(
+                            items = st.items.map { item ->
+                                if (item.id == itemId) item.copy(
+                                    queuedForLightroom = qLr,
+                                    queuedForGoogleDrive = qDrive,
+                                    pendingApprovalForCloud = false,
+                                    destinationLabel = finalLabel
+                                ) else item
+                            },
+                            latestTetherItem = st.latestTetherItem?.let { latest ->
+                                if (latest.id == itemId) latest.copy(
+                                    queuedForLightroom = qLr,
+                                    queuedForGoogleDrive = qDrive,
+                                    pendingApprovalForCloud = false,
+                                    destinationLabel = finalLabel
+                                ) else latest
+                            }
+                        )
+                    }
+                    appendLog("★ Aprovada ${current.filename} → enviada para $finalLabel")
+                }
+            }
+        }
+    }
+
     private suspend fun handleCompletedFile(completed: FtpCompletedFile) {
         _uiState.update { it.copy(activeTransfer = null) }
 

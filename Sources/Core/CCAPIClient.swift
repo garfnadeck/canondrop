@@ -120,6 +120,7 @@ final class CCAPIClient {
     var isConnected = false
     var isConnecting = false
     var isScanning = false
+    var isReconnecting = false
     var cameraName: String = "Câmera Canon EOS"
     var firmwareVersion: String = ""
     var batteryLevel: String = "--"
@@ -145,7 +146,7 @@ final class CCAPIClient {
     var onLog: ((String) -> Void)?
     var onConnectionChanged: ((Bool) -> Void)?
     var onLiveViewFrame: ((UIImage) -> Void)?
-    var onTransferProgress: ((FTPTransferProgress) -> Void)?
+    var onTransferProgress: ((FTPTransferProgress?) -> Void)?
     var onFileDownloaded: ((FTPCompletedFile) -> Void)?
 
     private let stagingDirectory: URL
@@ -162,6 +163,9 @@ final class CCAPIClient {
     private var liveViewTask: Task<Void, Never>?
     private var eventPollingTask: Task<Void, Never>?
     private var statusRefreshTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var userRequestedDisconnect = false
+    private var lastAutoStartLiveView = false
     private var downloadedPaths = Set<String>()
     private var lastEventPollTime: CFAbsoluteTime = 0
     private var isDownloadingContent = false
@@ -395,7 +399,7 @@ final class CCAPIClient {
         }
     }
 
-    func connect(autoStartLiveView: Bool = true) async {
+    func connect(autoStartLiveView: Bool = true, isReconnectAttempt: Bool = false) async {
         let ip = Self.sanitizeHostInput(settings.ccapiCameraIP)
         settings.ccapiCameraIP = ip
         guard !ip.isEmpty else {
@@ -403,11 +407,19 @@ final class CCAPIClient {
             return
         }
 
-        disconnect()
+        if !isReconnectAttempt {
+            userRequestedDisconnect = false
+            reconnectTask?.cancel()
+            reconnectTask = nil
+        }
+        disconnectInternal(keepReconnectingState: isReconnectAttempt)
         rebuildSession()
         digestChallenge = nil
-        isConnecting = true
-        connectionError = nil
+        isConnecting = !isReconnectAttempt
+        if !isReconnectAttempt {
+            isReconnecting = false
+            connectionError = nil
+        }
         defer { isConnecting = false }
 
         do {
@@ -458,7 +470,11 @@ final class CCAPIClient {
             workingPollingURL = nil
             pollingUnsupported = false
             cachedContentsRootPath = nil
+            userRequestedDisconnect = false
+            lastAutoStartLiveView = autoStartLiveView
             isConnected = true
+            isReconnecting = false
+            connectionError = nil
             onConnectionChanged?(true)
             let contentsEp = endpointsBySuffix["contents"]?.first ?? "none"
             let pollingEp = endpointsBySuffix["event/polling"]?.first ?? "none"
@@ -482,27 +498,67 @@ final class CCAPIClient {
             }
         } catch {
             isConnected = false
-            connectionError = error.localizedDescription
-            onLog?("CCAPI erro ao conectar: \(error.localizedDescription)")
+            if !isReconnectAttempt {
+                isReconnecting = false
+                connectionError = error.localizedDescription
+                onLog?("CCAPI erro ao conectar: \(error.localizedDescription)")
+            }
         }
     }
 
     func disconnect() {
+        userRequestedDisconnect = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        disconnectInternal(keepReconnectingState: false)
+    }
+
+    private func triggerAutoReconnect(reason: String) {
+        guard !userRequestedDisconnect, settings.ccapiAutoReconnect else { return }
+        if reconnectTask != nil { return }
+        onLog?("CCAPI desconectada (\(reason)) — iniciando reconexão automática...")
+        disconnectInternal(keepReconnectingState: true)
+        isReconnecting = true
+        connectionError = "Câmera em standby/desligada — reconectando automaticamente..."
+        reconnectTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(4500))
+                guard let self, !Task.isCancelled else { break }
+                if self.userRequestedDisconnect || !self.settings.ccapiAutoReconnect || self.isConnected {
+                    break
+                }
+                await self.connect(autoStartLiveView: self.lastAutoStartLiveView, isReconnectAttempt: true)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.reconnectTask = nil
+                if !self.isConnected {
+                    self.isReconnecting = false
+                }
+            }
+        }
+    }
+
+    private func disconnectInternal(keepReconnectingState: Bool) {
         let wasConnected = isConnected
         let oldSession = session
         let pollingToCancel = workingPollingURL
 
-        stopLiveView(sendOffCommand: wasConnected, resumeBackgroundPolling: false)
+        stopLiveView(sendOffCommand: wasConnected && !keepReconnectingState, resumeBackgroundPolling: false)
         eventPollingTask?.cancel()
         eventPollingTask = nil
         statusRefreshTask?.cancel()
         statusRefreshTask = nil
         isConnected = false
+        if !keepReconnectingState {
+            isReconnecting = false
+        }
         currentFrame = nil
         fps = 0
         digestChallenge = nil
+        onTransferProgress?(nil)
 
-        if wasConnected {
+        if wasConnected && !keepReconnectingState {
             onConnectionChanged?(false)
             // Send DELETE event/polling with Connection: close and tear down Keep-Alive TCP socket so the camera releases the slot cleanly
             Task { [weak self] in
@@ -520,6 +576,7 @@ final class CCAPIClient {
                 }
             }
         } else {
+            if wasConnected { onConnectionChanged?(false) }
             oldSession?.invalidateAndCancel()
             rebuildSession()
         }
@@ -696,6 +753,7 @@ final class CCAPIClient {
         onLog?("CCAPI Auto-Sync: monitorando cartões em 2º plano (sem Live View)...")
         eventPollingTask = Task { [weak self] in
             var tick = 0
+            var heartbeatFails = 0
             while !Task.isCancelled {
                 guard let self, self.isConnected, !self.isLiveViewActive else { break }
                 if self.settings.ccapiAutoDownload {
@@ -708,6 +766,21 @@ final class CCAPIClient {
                         let fromCards = await self.scanCardsForNewFiles(snapshotOnly: false)
                         for path in fromCards {
                             await self.downloadContent(atPath: path)
+                        }
+                    }
+                    // Lightweight heartbeat every ~5.5s to detect camera standby / battery swap
+                    if tick > 0 && tick % 5 == 0 && !self.isDownloadingContent,
+                       let hbURL = URL(string: "\(self.baseURLString)/ccapi") {
+                        var hbReq = URLRequest(url: hbURL)
+                        hbReq.timeoutInterval = 2.5
+                        if let (_, hbResp) = try? await self.performRequest(hbReq), (200...499).contains(hbResp.statusCode) {
+                            heartbeatFails = 0
+                        } else {
+                            heartbeatFails += 1
+                            if heartbeatFails >= 2 {
+                                self.triggerAutoReconnect(reason: "câmera inacessível no Wi-Fi")
+                                break
+                            }
                         }
                     }
                     tick += 1
@@ -1085,29 +1158,39 @@ final class CCAPIClient {
         }
 
         isDownloadingContent = true
-        defer { isDownloadingContent = false }
+        var delivered = false
+        defer {
+            isDownloadingContent = false
+            if !delivered {
+                onTransferProgress?(nil)
+            }
+        }
 
         let start = CFAbsoluteTimeGetCurrent()
+        let transferSessionID = UUID()
         onLog?("CCAPI baixando \(filename)...")
-        onTransferProgress?(FTPTransferProgress(sessionID: UUID(), filename: filename, bytesReceived: 0, bytesPerSecond: 0))
+        onTransferProgress?(FTPTransferProgress(sessionID: transferSessionID, filename: filename, bytesReceived: 0, bytesPerSecond: 0))
 
         do {
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 90
-            req.setValue("keep-alive", forHTTPHeaderField: "Connection")
-            let (data, http) = try await performRequest(req)
-            guard (200...299).contains(http.statusCode), !data.isEmpty else {
-                onLog?("CCAPI erro HTTP \(http.statusCode) ao baixar \(filename)")
+            try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+            let tempURL = stagingDirectory.appendingPathComponent("\(UUID().uuidString)_\(filename)")
+
+            let (httpCode, bytes) = try await streamDownloadFile(
+                url: url,
+                destinationURL: tempURL,
+                sessionID: transferSessionID,
+                filename: filename,
+                startTime: start
+            )
+
+            guard (200...299).contains(httpCode), bytes > 0 else {
+                try? FileManager.default.removeItem(at: tempURL)
+                onLog?("CCAPI erro HTTP \(httpCode) ao baixar \(filename)")
                 downloadedPaths.remove(normPath)
                 return
             }
 
-            try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
-            let tempURL = stagingDirectory.appendingPathComponent("\(UUID().uuidString)_\(filename)")
-            try data.write(to: tempURL, options: .atomic)
-
             let duration = max(0.001, CFAbsoluteTimeGetCurrent() - start)
-            let bytes = UInt64(data.count)
             let mbps = (Double(bytes) / 1_048_576.0) / duration
             onLog?("CCAPI recebido \(filename) (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))) em \(String(format: "%.2f", duration))s (\(String(format: "%.1f", mbps)) MB/s)")
 
@@ -1119,11 +1202,87 @@ final class CCAPIClient {
                 durationSeconds: duration,
                 remoteAddress: settings.ccapiCameraIP
             )
+            delivered = true
             onFileDownloaded?(completed)
         } catch {
             onLog?("CCAPI erro ao baixar \(filename): \(error.localizedDescription)")
-            downloadedPaths.remove(contentPath)
+            downloadedPaths.remove(normPath)
         }
+    }
+
+    /// Streams a Canon CCAPI photo/cRAW directly to disk using URLSessionDataDelegate
+    /// so huge 30–50 MB .CR3 files use minimal RAM and report live MB/s progress every ~150ms.
+    private func streamDownloadFile(
+        url: URL,
+        destinationURL: URL,
+        sessionID: UUID,
+        filename: String,
+        startTime: CFAbsoluteTime
+    ) async throws -> (Int, UInt64) {
+        let user = settings.ccapiUsername
+        let pass = settings.ccapiPassword
+        let pathAndQuery = url.query.map { "\(url.path)?\($0)" } ?? (url.path.isEmpty ? "/" : url.path)
+
+        func runAttempt(authHeader: String?) async throws -> (Int, String?, UInt64) {
+            try? FileManager.default.removeItem(at: destinationURL)
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 90
+            req.setValue("keep-alive", forHTTPHeaderField: "Connection")
+            if let authHeader {
+                req.setValue(authHeader, forHTTPHeaderField: "Authorization")
+            }
+
+            let delegate = CCAPIFileStreamDelegate(
+                destinationURL: destinationURL,
+                startTime: startTime,
+                onProgress: { [weak self] received, bps in
+                    Task { @MainActor in
+                        self?.onTransferProgress?(FTPTransferProgress(
+                            sessionID: sessionID,
+                            filename: filename,
+                            bytesReceived: received,
+                            bytesPerSecond: bps
+                        ))
+                    }
+                }
+            )
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 30
+            config.timeoutIntervalForResource = 120
+            config.allowsCellularAccess = false
+            config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            let dlSession = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+            defer { dlSession.invalidateAndCancel() }
+
+            return try await withCheckedThrowingContinuation { cont in
+                delegate.onFinished = { result in
+                    cont.resume(with: result)
+                }
+                dlSession.dataTask(with: req).resume()
+            }
+        }
+
+        var initialAuth: String?
+        if var cached = digestChallenge, (!user.isEmpty || !pass.isEmpty) {
+            initialAuth = cached.authorizationHeader(method: "GET", uri: pathAndQuery, username: user, password: pass)
+            digestChallenge = cached
+        }
+
+        let (code, wwwAuth, bytes) = try await runAttempt(authHeader: initialAuth)
+        if code == 401, let wwwAuth, (!user.isEmpty || !pass.isEmpty) {
+            if var parsed = DigestChallenge.parse(header: wwwAuth) {
+                let auth = parsed.authorizationHeader(method: "GET", uri: pathAndQuery, username: user, password: pass)
+                digestChallenge = parsed
+                let (retryCode, _, retryBytes) = try await runAttempt(authHeader: auth)
+                return (retryCode, retryBytes)
+            } else if wwwAuth.lowercased().hasPrefix("basic") {
+                let creds = Data("\(user):\(pass)".utf8).base64EncodedString()
+                let (retryCode, _, retryBytes) = try await runAttempt(authHeader: "Basic \(creds)")
+                return (retryCode, retryBytes)
+            }
+        }
+        return (code, bytes)
     }
 
     func updateLiveViewOptions() async {
@@ -1226,9 +1385,13 @@ final class CCAPIClient {
                 if consecutiveErrors == 1 {
                     onLog?("CCAPI Live View erro temporário: \(error.localizedDescription)")
                 }
-                if consecutiveErrors >= 20 {
+                if consecutiveErrors >= 15 {
                     // Re-initialize live view config in case camera turned EVF off briefly
-                    _ = await sendLiveViewConfig(size: liveViewSize.rawValue, display: cameraDisplayOn ? "on" : "off")
+                    let ok = await sendLiveViewConfig(size: liveViewSize.rawValue, display: cameraDisplayOn ? "on" : "off")
+                    if !ok && settings.ccapiAutoReconnect && !userRequestedDisconnect {
+                        triggerAutoReconnect(reason: "Live View interrompido")
+                        break
+                    }
                     consecutiveErrors = 0
                 }
                 try? await Task.sleep(for: .milliseconds(250))
@@ -1400,5 +1563,89 @@ private final class CCAPIStreamDelegate: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         onCompleted()
+    }
+}
+
+/// Streams a Canon CCAPI photo/cRAW directly to a file on disk while reporting real-time MB/s.
+private final class CCAPIFileStreamDelegate: NSObject, URLSessionDataDelegate {
+    private let destinationURL: URL
+    private let startTime: CFAbsoluteTime
+    private let onProgress: (UInt64, Double) -> Void
+    var onFinished: ((Result<(Int, String?, UInt64), Error>) -> Void)?
+
+    private var fileHandle: FileHandle?
+    private var statusCode: Int = 0
+    private var wwwAuthenticate: String?
+    private var totalBytes: UInt64 = 0
+    private var lastProgressTime: CFAbsoluteTime
+    private var finished = false
+
+    init(
+        destinationURL: URL,
+        startTime: CFAbsoluteTime,
+        onProgress: @escaping (UInt64, Double) -> Void
+    ) {
+        self.destinationURL = destinationURL
+        self.startTime = startTime
+        self.lastProgressTime = startTime
+        self.onProgress = onProgress
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        completionHandler(.performDefaultHandling, nil)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        if let http = response as? HTTPURLResponse {
+            statusCode = http.statusCode
+            wwwAuthenticate = http.value(forHTTPHeaderField: "WWW-Authenticate")
+        }
+        if (200...299).contains(statusCode) {
+            FileManager.default.createFile(atPath: destinationURL.path, contents: nil)
+            fileHandle = try? FileHandle(forWritingTo: destinationURL)
+            completionHandler(.allow)
+        } else {
+            completionHandler(.allow)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard (200...299).contains(statusCode), let fh = fileHandle else { return }
+        try? fh.write(contentsOf: data)
+        totalBytes += UInt64(data.count)
+
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastProgressTime >= 0.15 {
+            lastProgressTime = now
+            let elapsed = max(0.05, now - startTime)
+            let bps = Double(totalBytes) / elapsed
+            onProgress(totalBytes, bps)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        try? fileHandle?.close()
+        fileHandle = nil
+        guard !finished else { return }
+        finished = true
+        if let error {
+            onFinished?(.failure(error))
+        } else {
+            onFinished?(.success((statusCode, wwwAuthenticate, totalBytes)))
+        }
     }
 }

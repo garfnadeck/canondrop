@@ -3,6 +3,7 @@ import SwiftUI
 struct DashboardView: View {
     @Environment(TransferManager.self) private var manager
     @State private var copiedText: String?
+    @State private var showLightroomAlbumPicker = false
 
     private var theme: AppTheme { manager.settings.appTheme }
 
@@ -10,6 +11,7 @@ struct DashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    quickStatusPillsBar
                     statusHeroCard
 
                     if let transfer = manager.activeTransfer {
@@ -54,6 +56,97 @@ struct DashboardView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .sheet(isPresented: $showLightroomAlbumPicker) {
+                LightroomAlbumPickerSheet()
+            }
+        }
+    }
+
+    // MARK: - Quick Studio Status Pills (GPS ✓ + Clickable Lightroom Album + Curation)
+
+    private var quickStatusPillsBar: some View {
+        let s = manager.settings
+        let hasGPS = s.geotagPhotos && manager.backgroundKeeper.latestLocation != nil
+        let gpsColor: Color = !s.geotagPhotos ? .gray : (hasGPS ? .green : .orange)
+        let gpsText: String = !s.geotagPhotos ? "GPS off" : (hasGPS ? "GPS ✓" : "GPS buscando...")
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    if let loc = manager.backgroundKeeper.latestLocation {
+                        let coordText = String(format: "%.5f, %.5f", loc.coordinate.latitude, loc.coordinate.longitude)
+                        withAnimation { copiedText = "GPS \(coordText)" }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            withAnimation { copiedText = nil }
+                        }
+                    } else if s.geotagPhotos {
+                        manager.backgroundKeeper.requestAlwaysLocationPermission()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "location.fill")
+                            .font(.caption2)
+                        Text(gpsText)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(gpsColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(gpsColor.opacity(0.15), in: Capsule())
+                    .overlay(Capsule().strokeBorder(gpsColor.opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                if manager.lightroomSync.isSignedIn {
+                    let albumName = s.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let albumLabel = albumName.isEmpty ? "Todas as Fotos" : albumName
+                    Button {
+                        showLightroomAlbumPicker = true
+                        Task { await manager.lightroomSync.fetchAlbums() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "folder.fill")
+                                .font(.caption2)
+                            Text("LR: \(albumLabel)")
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.cyan)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.cyan.opacity(0.15), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.cyan.opacity(0.4), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                } else if manager.driveSync.isSignedIn {
+                    let folder = s.googleDriveFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "CanonDrop" : s.googleDriveFolderName
+                    HStack(spacing: 5) {
+                        Image(systemName: "icloud.and.arrow.up.fill")
+                            .font(.caption2)
+                        Text("Drive: \(folder)")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.green.opacity(0.15), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.green.opacity(0.4), lineWidth: 1))
+                }
+
+                if s.curationApprovalBeforeCloud {
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                        Text("Curadoria ★")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.yellow)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.yellow.opacity(0.15), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.yellow.opacity(0.4), lineWidth: 1))
+                }
+            }
         }
     }
 
@@ -93,36 +186,54 @@ struct DashboardView: View {
 
             // Quick CCAPI Auto-Sync (WITHOUT Live View!) button
             if !manager.ccapi.isConnected {
-                Button {
-                    manager.networkMonitor.refreshInterfaces()
-                    Task {
-                        if manager.settings.ccapiCameraIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            await manager.ccapi.autoDiscoverAndConnect(
-                                knownPeerIPs: manager.connectedClientIPs,
-                                wifiIP: manager.networkMonitor.wifiIP,
-                                autoStartLiveView: false
-                            )
-                        } else {
-                            await manager.ccapi.connect(autoStartLiveView: false)
+                if manager.ccapi.isReconnecting {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .tint(.orange)
+                        Text("Câmera em standby — reconectando automaticamente...")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Parar") {
+                            manager.ccapi.disconnect()
                         }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
                     }
-                } label: {
-                    HStack(spacing: 8) {
-                        if manager.ccapi.isConnecting || manager.ccapi.isScanning {
-                            ProgressView()
-                                .tint(.white)
-                            Text("Conectando na câmera Canon...")
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                            Text("Conectar Auto-Sync (Sem Live View)")
+                    .padding(10)
+                    .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                } else {
+                    Button {
+                        manager.networkMonitor.refreshInterfaces()
+                        Task {
+                            if manager.settings.ccapiCameraIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                await manager.ccapi.autoDiscoverAndConnect(
+                                    knownPeerIPs: manager.connectedClientIPs,
+                                    wifiIP: manager.networkMonitor.wifiIP,
+                                    autoStartLiveView: false
+                                )
+                            } else {
+                                await manager.ccapi.connect(autoStartLiveView: false)
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if manager.ccapi.isConnecting || manager.ccapi.isScanning {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Conectando na câmera Canon...")
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                Text("Conectar Auto-Sync (Sem Live View)")
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(manager.ccapi.isConnecting || manager.ccapi.isScanning)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(manager.ccapi.isConnecting || manager.ccapi.isScanning)
             } else {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")

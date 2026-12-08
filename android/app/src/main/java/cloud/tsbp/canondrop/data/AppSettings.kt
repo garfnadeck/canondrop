@@ -76,7 +76,9 @@ data class SettingsState(
     val lightroomAlbumName: String = "",
     val lightroomAlbumId: String = "",
     val lightroomSyncAllFormats: Boolean = false,
-    val geotagPhotos: Boolean = true
+    val geotagPhotos: Boolean = true,
+    val ccapiAutoReconnect: Boolean = true,
+    val curationApprovalBeforeCloud: Boolean = false
 ) {
     val effectiveGoogleClientId: String
         get() = googleClientId.trim().ifBlank { OAuthConfig.builtInGoogleClientId }
@@ -159,7 +161,9 @@ class AppSettings(context: Context) {
             lightroomAlbumName = prefs.getString("lightroomAlbumName", "") ?: "",
             lightroomAlbumId = prefs.getString("lightroomAlbumId", "") ?: "",
             lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false),
-            geotagPhotos = prefs.getBoolean("geotagPhotos", true)
+            geotagPhotos = prefs.getBoolean("geotagPhotos", true),
+            ccapiAutoReconnect = prefs.getBoolean("ccapiAutoReconnect", true),
+            curationApprovalBeforeCloud = prefs.getBoolean("curationApprovalBeforeCloud", false)
         )
     }
 
@@ -204,6 +208,8 @@ class AppSettings(context: Context) {
             putString("lightroomAlbumId", next.lightroomAlbumId)
             putBoolean("lightroomSyncAllFormats", next.lightroomSyncAllFormats)
             putBoolean("geotagPhotos", next.geotagPhotos)
+            putBoolean("ccapiAutoReconnect", next.ccapiAutoReconnect)
+            putBoolean("curationApprovalBeforeCloud", next.curationApprovalBeforeCloud)
             apply()
         }
     }

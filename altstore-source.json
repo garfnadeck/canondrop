@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.3.0",
+          "buildVersion": "17",
+          "date": "2026-12-08T10:38:00-03:00",
+          "localizedDescription": "• Reconexão automática CCAPI (iOS + Android): ao entrar em standby ou trocar bateria, a câmera reconecta sozinha assim que volta ao Wi-Fi\n• Barra de status rápido no Receptor: selo GPS ✓ + atalho clicável \"LR: <Álbum>\" para trocar o álbum do Lightroom em 1 toque sem sair da tela principal\n• Curadoria instantânea no Tether e Galeria (★ Favoritar / ✕ Rejeitar + filtros), com opção de aprovar (★) antes de subir para o Lightroom ou Google Drive\n• Download CCAPI em streaming direto pro disco no iOS (velocidade MB/s ao vivo e menor uso de RAM)\n• Manual de uso e site oficial atualizados com modo anônimo (iPhone + Tablet juntos) e GPS em cRAW (.CR3)",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.3.0/CanonDrop-v1.3.0-iOS.ipa",
+          "size": 2511325,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.10",
           "buildVersion": "16",
           "date": "2026-12-07T22:32:00-03:00",

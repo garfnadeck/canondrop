@@ -119,7 +119,7 @@ struct SettingsView: View {
                 }
             }
             .sheet(isPresented: $showLightroomAlbumPicker) {
-                lightroomAlbumPickerSheet
+                LightroomAlbumPickerSheet()
             }
         }
     }
@@ -337,6 +337,15 @@ struct SettingsView: View {
                             }
                             manager.syncBackgroundKeeper()
                         }
+
+                    Toggle("Reconectar CCAPI automaticamente (standby / troca de bateria)", isOn: $settings.ccapiAutoReconnect)
+
+                    Toggle("Curadoria: aprovar (★) antes de subir pro Lightroom/Drive", isOn: $settings.curationApprovalBeforeCloud)
+                    if settings.curationApprovalBeforeCloud {
+                        Text("Fotos novas aguardam revisão local. Toque em ★ (Favoritar) na Galeria para subir para a nuvem.")
+                            .font(.caption2)
+                            .foregroundStyle(.cyan)
+                    }
 
                     Picker("Notificações na Tela", selection: $settings.notificationStyle) {
                         ForEach(NotificationStyle.allCases) { style in
@@ -1034,7 +1043,28 @@ struct SettingsView: View {
         }
     }
 
-    private var lightroomAlbumPickerSheet: some View {
+    private func showCopied(_ value: String) {
+        withAnimation { copiedBanner = value }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            withAnimation { copiedBanner = nil }
+        }
+    }
+
+    private func applyPort() {
+        if let parsed = UInt16(portText), parsed >= 1024 {
+            manager.settings.ftpPort = parsed
+        } else {
+            portText = String(manager.settings.ftpPort)
+        }
+    }
+}
+
+struct LightroomAlbumPickerSheet: View {
+    @Environment(TransferManager.self) private var manager
+    @Environment(\.dismiss) private var dismiss
+    @State private var albumSearchText = ""
+
+    var body: some View {
         let lr = manager.lightroomSync
         let settings = manager.settings
         let query = albumSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1042,13 +1072,13 @@ struct SettingsView: View {
             ? lr.availableAlbums
             : lr.availableAlbums.filter { $0.name.localizedCaseInsensitiveContains(query) }
 
-        return NavigationStack {
+        NavigationStack {
             List {
                 Section {
                     Button {
                         settings.lightroomAlbumName = ""
                         settings.lightroomAlbumId = ""
-                        showLightroomAlbumPicker = false
+                        dismiss()
                     } label: {
                         HStack {
                             Label("Todas as Fotos (sem álbum)", systemImage: "photo.on.rectangle.angled")
@@ -1087,7 +1117,7 @@ struct SettingsView: View {
                             Button {
                                 settings.lightroomAlbumName = album.name
                                 settings.lightroomAlbumId = album.id
-                                showLightroomAlbumPicker = false
+                                dismiss()
                             } label: {
                                 HStack {
                                     Label(album.name, systemImage: "folder.fill")
@@ -1110,9 +1140,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Fechar") {
-                        showLightroomAlbumPicker = false
-                    }
+                    Button("Fechar") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -1123,21 +1151,11 @@ struct SettingsView: View {
                     .disabled(lr.isLoadingAlbums)
                 }
             }
-        }
-    }
-
-    private func showCopied(_ value: String) {
-        withAnimation { copiedBanner = value }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-            withAnimation { copiedBanner = nil }
-        }
-    }
-
-    private func applyPort() {
-        if let parsed = UInt16(portText), parsed >= 1024 {
-            manager.settings.ftpPort = parsed
-        } else {
-            portText = String(manager.settings.ftpPort)
+            .task {
+                if lr.availableAlbums.isEmpty {
+                    await lr.fetchAlbums()
+                }
+            }
         }
     }
 }

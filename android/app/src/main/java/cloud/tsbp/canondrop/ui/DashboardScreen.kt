@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,12 +27,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -64,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.tsbp.canondrop.core.CurationFlag
 import cloud.tsbp.canondrop.core.FtpServer
 import cloud.tsbp.canondrop.core.LightroomSyncState
 import cloud.tsbp.canondrop.core.MediaFormat
@@ -86,12 +93,29 @@ fun DashboardScreen(
     val uiState by repository.uiState.collectAsStateWithLifecycle()
     val driveState by repository.driveSync.state.collectAsStateWithLifecycle()
     val lrState by repository.lightroomSync.state.collectAsStateWithLifecycle()
+    val locState by repository.locationTracker.state.collectAsStateWithLifecycle()
     val config = LocalConfiguration.current
     val isTwoPane = config.screenWidthDp >= 900
-    var zoomItem by remember { mutableStateOf<TransferredItem?>(null) }
+    var zoomItemId by remember { mutableStateOf<String?>(null) }
+    var showLrAlbumPicker by remember { mutableStateOf(false) }
+
+    val zoomItem = remember(zoomItemId, uiState.items) {
+        zoomItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
+    }
 
     if (zoomItem != null) {
-        TetherPhotoViewerDialog(item = zoomItem!!, onDismiss = { zoomItem = null })
+        TetherPhotoViewerDialog(
+            item = zoomItem,
+            onDismiss = { zoomItemId = null },
+            onSetFlag = { flag -> repository.setCurationFlag(zoomItem.id, flag) }
+        )
+    }
+
+    if (showLrAlbumPicker) {
+        LightroomAlbumPickerDialog(
+            repository = repository,
+            onDismiss = { showLrAlbumPicker = false }
+        )
     }
 
     if (isTwoPane) {
@@ -110,6 +134,17 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 DashboardHeader(onRefresh = { repository.networkMonitor.refresh() })
+                QuickStatusStrip(
+                    uiState = uiState,
+                    locState = locState,
+                    driveState = driveState,
+                    lrState = lrState,
+                    onPickLightroomAlbum = {
+                        repository.lightroomSync.fetchAlbums()
+                        showLrAlbumPicker = true
+                    },
+                    onOpenSettings = { onNavigate(AppTab.SETTINGS) }
+                )
                 ServerStatusCard(repository, uiState)
                 if (uiState.activeTransfer != null) {
                     ActiveTransferCard(uiState.activeTransfer!!.filename, uiState.activeTransfer!!.bytesReceived, uiState.activeTransfer!!.bytesPerSecond)
@@ -132,12 +167,13 @@ fun DashboardScreen(
                 TetherPreviewCard(
                     item = uiState.latestTetherItem,
                     modifier = Modifier.weight(0.62f),
-                    onInspect = { zoomItem = it }
+                    onInspect = { zoomItemId = it.id },
+                    onSetFlag = { item, flag -> repository.setCurationFlag(item.id, flag) }
                 )
                 RecentListCard(
                     items = uiState.items.take(6),
                     modifier = Modifier.weight(0.38f),
-                    onSelect = { zoomItem = it }
+                    onSelect = { zoomItemId = it.id }
                 )
             }
         }
@@ -150,6 +186,17 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             DashboardHeader(onRefresh = { repository.networkMonitor.refresh() })
+            QuickStatusStrip(
+                uiState = uiState,
+                locState = locState,
+                driveState = driveState,
+                lrState = lrState,
+                onPickLightroomAlbum = {
+                    repository.lightroomSync.fetchAlbums()
+                    showLrAlbumPicker = true
+                },
+                onOpenSettings = { onNavigate(AppTab.SETTINGS) }
+            )
             ServerStatusCard(repository, uiState)
             if (uiState.activeTransfer != null) {
                 ActiveTransferCard(uiState.activeTransfer!!.filename, uiState.activeTransfer!!.bytesReceived, uiState.activeTransfer!!.bytesPerSecond)
@@ -165,15 +212,144 @@ fun DashboardScreen(
                 TetherPreviewCard(
                     item = uiState.latestTetherItem,
                     modifier = Modifier.fillMaxWidth().height(320.dp),
-                    onInspect = { zoomItem = it }
+                    onInspect = { zoomItemId = it.id },
+                    onSetFlag = { item, flag -> repository.setCurationFlag(item.id, flag) }
                 )
             }
             if (uiState.items.isNotEmpty()) {
                 RecentListCard(
                     items = uiState.items.take(6),
                     modifier = Modifier.fillMaxWidth().height(280.dp),
-                    onSelect = { zoomItem = it }
+                    onSelect = { zoomItemId = it.id }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickStatusStrip(
+    uiState: cloud.tsbp.canondrop.core.AppUiState,
+    locState: cloud.tsbp.canondrop.core.LocationTrackerState,
+    driveState: cloud.tsbp.canondrop.core.DriveSyncState,
+    lrState: LightroomSyncState,
+    onPickLightroomAlbum: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val s = uiState.settings
+    val gpsReady = s.geotagPhotos && locState.hasPermission && locState.latitude != null && locState.longitude != null
+    val gpsColor = when {
+        !s.geotagPhotos -> Color.Gray
+        gpsReady -> StatusGreen
+        else -> StatusOrange
+    }
+    val gpsLabel = when {
+        !s.geotagPhotos -> "GPS off"
+        gpsReady -> "GPS ✓"
+        !locState.hasPermission -> "GPS sem permissão"
+        else -> "GPS buscando..."
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = gpsColor.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, gpsColor.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable {
+                    if (gpsReady) {
+                        Toast.makeText(
+                            context,
+                            "GPS travado: ${"%.5f".format(locState.latitude)}, ${"%.5f".format(locState.longitude)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        onOpenSettings()
+                    }
+                }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = gpsColor, modifier = Modifier.size(14.dp))
+                Text(gpsLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = gpsColor)
+            }
+        }
+
+        if (lrState.isSignedIn) {
+            val albumLabel = s.lightroomAlbumName.ifBlank { "Todas as Fotos" }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = StatusCyan.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, StatusCyan.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onPickLightroomAlbum)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Default.Folder, contentDescription = null, tint = StatusCyan, modifier = Modifier.size(14.dp))
+                    Text(
+                        "LR: $albumLabel",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StatusCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else if (driveState.isSignedIn) {
+            val folderLabel = s.googleDriveFolderName.ifBlank { "CanonDrop" }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = StatusGreen.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onOpenSettings)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(14.dp))
+                    Text("Drive: $folderLabel", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StatusGreen)
+                }
+            }
+        }
+
+        if (s.curationApprovalBeforeCloud) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xFFFFC107).copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, Color(0xFFFFC107).copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onOpenSettings)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFC107), modifier = Modifier.size(13.dp))
+                    Text("Curadoria ★", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFFC107))
+                }
             }
         }
     }
@@ -263,51 +439,74 @@ private fun ServerStatusCard(repository: TransferRepository, uiState: cloud.tsbp
             }
 
             if (!ccapiConnected) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = {
-                            repository.networkMonitor.refresh()
-                            if (uiState.settings.ccapiCameraIp.isBlank()) {
-                                repository.ccapi.autoDiscoverAndConnect(
-                                    knownPeerIps = uiState.connectedClientIps,
-                                    wifiIp = uiState.network.wifiIp,
-                                    autoStartLiveView = false
-                                )
-                            } else {
-                                repository.ccapi.connect(autoStartLiveView = false)
-                            }
-                        },
-                        enabled = !ccapiState.isConnecting && !ccapiState.isScanning,
-                        modifier = Modifier.weight(1f)
+                if (ccapiState.isReconnecting) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(StatusOrange.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            if (ccapiState.isConnecting || ccapiState.isScanning) "Conectando na câmera Canon..."
-                            else "Conectar Auto-Sync (Sem Live View)"
+                            "Câmera em standby — reconectando automaticamente...",
+                            fontSize = 12.sp,
+                            color = StatusOrange,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-                    if (uiState.settings.ccapiCameraIp.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = {
-                                repository.networkMonitor.refresh()
-                                repository.ccapi.autoDiscoverAndConnect(
-                                    knownPeerIps = uiState.connectedClientIps,
-                                    wifiIp = uiState.network.wifiIp,
-                                    autoStartLiveView = false
-                                )
-                            },
-                            enabled = !ccapiState.isConnecting && !ccapiState.isScanning
-                        ) {
-                            Text("Buscar IP")
+                        OutlinedButton(onClick = { repository.ccapi.disconnect() }) {
+                            Text("Parar", fontSize = 12.sp)
                         }
                     }
-                }
-                if (ccapiState.connectionError != null) {
-                    Text(
-                        text = ccapiState.connectionError!!,
-                        color = StatusOrange,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                repository.networkMonitor.refresh()
+                                if (uiState.settings.ccapiCameraIp.isBlank()) {
+                                    repository.ccapi.autoDiscoverAndConnect(
+                                        knownPeerIps = uiState.connectedClientIps,
+                                        wifiIp = uiState.network.wifiIp,
+                                        autoStartLiveView = false
+                                    )
+                                } else {
+                                    repository.ccapi.connect(autoStartLiveView = false)
+                                }
+                            },
+                            enabled = !ccapiState.isConnecting && !ccapiState.isScanning,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                if (ccapiState.isConnecting || ccapiState.isScanning) "Conectando na câmera Canon..."
+                                else "Conectar Auto-Sync (Sem Live View)"
+                            )
+                        }
+                        if (uiState.settings.ccapiCameraIp.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    repository.networkMonitor.refresh()
+                                    repository.ccapi.autoDiscoverAndConnect(
+                                        knownPeerIps = uiState.connectedClientIps,
+                                        wifiIp = uiState.network.wifiIp,
+                                        autoStartLiveView = false
+                                    )
+                                },
+                                enabled = !ccapiState.isConnecting && !ccapiState.isScanning
+                            ) {
+                                Text("Buscar IP")
+                            }
+                        }
+                    }
+                    if (ccapiState.connectionError != null) {
+                        Text(
+                            text = ccapiState.connectionError!!,
+                            color = StatusOrange,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
                 }
             } else {
                 OutlinedButton(
@@ -516,7 +715,8 @@ private fun StatBox(label: String, value: String, modifier: Modifier) {
 private fun TetherPreviewCard(
     item: TransferredItem?,
     modifier: Modifier,
-    onInspect: (TransferredItem) -> Unit
+    onInspect: (TransferredItem) -> Unit,
+    onSetFlag: (TransferredItem, CurationFlag) -> Unit
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -535,6 +735,8 @@ private fun TetherPreviewCard(
             val bitmap = remember(item.previewImagePath) {
                 item.previewImagePath?.let { BitmapFactory.decodeFile(it) }
             }
+            val isFav = item.curationFlag == CurationFlag.FAVORITE
+            val isRej = item.curationFlag == CurationFlag.REJECTED
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -553,15 +755,29 @@ private fun TetherPreviewCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.65f))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FormatChip(item.format)
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(item.filename, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                        Text(item.filename, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, color = Color.White)
                         Text("${item.formattedSize} • ${"%.1f".format(item.speedMBps)} MB/s • ${item.destinationLabel}", fontSize = 11.sp, color = Color(0xFFCCCCD4))
+                    }
+                    IconButton(onClick = { onSetFlag(item, CurationFlag.FAVORITE) }) {
+                        Icon(
+                            if (isFav) Icons.Default.Star else Icons.Default.StarOutline,
+                            contentDescription = "Favoritar",
+                            tint = if (isFav) Color(0xFFFFC107) else Color.White
+                        )
+                    }
+                    IconButton(onClick = { onSetFlag(item, CurationFlag.REJECTED) }) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Rejeitar",
+                            tint = if (isRej) CanonRed else Color(0xFFB0B0BA)
+                        )
                     }
                     Icon(Icons.Default.ZoomIn, contentDescription = "Ampliar", tint = Color.White)
                 }

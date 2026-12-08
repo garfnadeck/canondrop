@@ -30,6 +30,12 @@ enum MediaFormat: String, Codable {
     }
 }
 
+enum CurationFlag: String, Codable, Hashable {
+    case none
+    case favorite
+    case rejected
+}
+
 struct TransferredMediaItem: Identifiable, Hashable {
     let id = UUID()
     let filename: String
@@ -39,13 +45,18 @@ struct TransferredMediaItem: Identifiable, Hashable {
     let timestamp: Date
     let savedToPhotos: Bool
     let savedFileURL: URL?
-    let savedDestinationLabel: String
-    let queuedForGoogleDrive: Bool
+    var savedDestinationLabel: String
+    var queuedForGoogleDrive: Bool
     var uploadedToGoogleDrive: Bool
-    let queuedForLightroom: Bool
+    var queuedForLightroom: Bool
     var uploadedToLightroom: Bool
     let thumbnailPath: String?
     let hadGeotag: Bool
+    var curationFlag: CurationFlag = .none
+    var pendingApprovalForCloud: Bool = false
+    let latitude: Double?
+    let longitude: Double?
+    let altitude: Double?
     let errorMessage: String?
 
     var speedMBps: Double {
@@ -90,6 +101,7 @@ final class PhotoImporter {
         organizeByDate: Bool,
         syncAllToGoogleDrive: Bool,
         syncAllToLightroom: Bool,
+        curationApprovalBeforeCloud: Bool = false,
         location: CLLocation?,
         enqueueToGoogleDrive: @MainActor (URL, String, UInt64) -> URL?,
         enqueueToLightroom: @MainActor (URL, String, UInt64, CLLocation?) -> URL?
@@ -100,14 +112,16 @@ final class PhotoImporter {
         // Losslessly embed GPS into JPEG/HEIF (EXIF) or Canon .CR3 (in-place ISOBMFF XMP UUID box) BEFORE saving or cloud upload
         var workingURL = tempURL
         var geotaggedCopyURL: URL?
+        var embeddedGPS = false
         if let location {
             if format == .jpeg || format == .heif {
                 if let tagged = injectGPSMetadataLosslessly(into: tempURL, location: location) {
                     workingURL = tagged
                     geotaggedCopyURL = tagged
+                    embeddedGPS = true
                 }
             } else if format == .raw && filename.lowercased().hasSuffix(".cr3") {
-                _ = injectCR3XmpGPS(into: tempURL, location: location)
+                embeddedGPS = injectCR3XmpGPS(into: tempURL, location: location)
             }
         }
         defer {
@@ -121,6 +135,7 @@ final class PhotoImporter {
         var savedFileURL: URL?
         var queuedForDrive = false
         var queuedForLR = false
+        var pendingApproval = false
         var destinationLabels: [String] = []
         var importError: String?
 
@@ -128,21 +143,33 @@ final class PhotoImporter {
         if format == .raw && rawDestination != .followGeneral {
             switch rawDestination {
             case .googleDrive:
-                let queuedURL = await enqueueToGoogleDrive(workingURL, filename, effectiveByteCount)
-                savedFileURL = queuedURL
-                queuedForDrive = (queuedURL != nil)
-                destinationLabels.append("Google Drive")
-                if queuedURL == nil {
-                    importError = "Falha ao salvar na fila do Google Drive."
+                if curationApprovalBeforeCloud {
+                    savedFileURL = try? copyToDocuments(tempURL: workingURL, filename: filename, subfolder: "PendingApproval")
+                    pendingApproval = (savedFileURL != nil)
+                    destinationLabels.append("Aguardando ★ (Drive)")
+                } else {
+                    let queuedURL = await enqueueToGoogleDrive(workingURL, filename, effectiveByteCount)
+                    savedFileURL = queuedURL
+                    queuedForDrive = (queuedURL != nil)
+                    destinationLabels.append("Google Drive")
+                    if queuedURL == nil {
+                        importError = "Falha ao salvar na fila do Google Drive."
+                    }
                 }
 
             case .adobeLightroom:
-                let queuedURL = await enqueueToLightroom(workingURL, filename, effectiveByteCount, location)
-                savedFileURL = queuedURL
-                queuedForLR = (queuedURL != nil)
-                destinationLabels.append("Adobe Lightroom")
-                if queuedURL == nil {
-                    importError = "Falha ao salvar na fila do Adobe Lightroom."
+                if curationApprovalBeforeCloud {
+                    savedFileURL = try? copyToDocuments(tempURL: workingURL, filename: filename, subfolder: "PendingApproval")
+                    pendingApproval = (savedFileURL != nil)
+                    destinationLabels.append("Aguardando ★ (Lightroom)")
+                } else {
+                    let queuedURL = await enqueueToLightroom(workingURL, filename, effectiveByteCount, location)
+                    savedFileURL = queuedURL
+                    queuedForLR = (queuedURL != nil)
+                    destinationLabels.append("Adobe Lightroom")
+                    if queuedURL == nil {
+                        importError = "Falha ao salvar na fila do Adobe Lightroom."
+                    }
                 }
 
             case .externalFolder:
@@ -211,18 +238,34 @@ final class PhotoImporter {
             }
 
             if syncAllToGoogleDrive {
-                let queuedURL = await enqueueToGoogleDrive(workingURL, filename, effectiveByteCount)
-                if queuedURL != nil {
-                    queuedForDrive = true
-                    destinationLabels.append("Google Drive")
+                if curationApprovalBeforeCloud {
+                    if savedFileURL == nil {
+                        savedFileURL = try? copyToDocuments(tempURL: workingURL, filename: filename, subfolder: "PendingApproval")
+                    }
+                    pendingApproval = true
+                    destinationLabels.append("Aguardando ★ (Drive)")
+                } else {
+                    let queuedURL = await enqueueToGoogleDrive(workingURL, filename, effectiveByteCount)
+                    if queuedURL != nil {
+                        queuedForDrive = true
+                        destinationLabels.append("Google Drive")
+                    }
                 }
             }
 
             if syncAllToLightroom {
-                let queuedURL = await enqueueToLightroom(workingURL, filename, effectiveByteCount, location)
-                if queuedURL != nil {
-                    queuedForLR = true
-                    destinationLabels.append("Adobe Lightroom")
+                if curationApprovalBeforeCloud {
+                    if savedFileURL == nil {
+                        savedFileURL = try? copyToDocuments(tempURL: workingURL, filename: filename, subfolder: "PendingApproval")
+                    }
+                    pendingApproval = true
+                    destinationLabels.append("Aguardando ★ (Lightroom)")
+                } else {
+                    let queuedURL = await enqueueToLightroom(workingURL, filename, effectiveByteCount, location)
+                    if queuedURL != nil {
+                        queuedForLR = true
+                        destinationLabels.append("Adobe Lightroom")
+                    }
                 }
             }
         }
@@ -233,7 +276,7 @@ final class PhotoImporter {
         return TransferredMediaItem(
             filename: filename,
             format: format,
-            byteCount: byteCount,
+            byteCount: effectiveByteCount,
             durationSeconds: durationSeconds,
             timestamp: Date(),
             savedToPhotos: savedToPhotos,
@@ -244,7 +287,12 @@ final class PhotoImporter {
             queuedForLightroom: queuedForLR,
             uploadedToLightroom: false,
             thumbnailPath: thumbPath,
-            hadGeotag: location != nil && savedToPhotos,
+            hadGeotag: location != nil && (embeddedGPS || savedToPhotos),
+            curationFlag: .none,
+            pendingApprovalForCloud: pendingApproval,
+            latitude: location?.coordinate.latitude,
+            longitude: location?.coordinate.longitude,
+            altitude: (location != nil && location!.verticalAccuracy >= 0) ? location!.altitude : nil,
             errorMessage: importError
         )
     }
