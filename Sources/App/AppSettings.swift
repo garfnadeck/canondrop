@@ -395,7 +395,7 @@ final class AppSettings {
             self.adobeClientId = savedAdobeId
         }
         self.adobeClientSecret = defaults.string(forKey: "adobeClientSecret") ?? ""
-        self.lightroomAlbumName = defaults.string(forKey: "lightroomAlbumName") ?? "CanonDrop"
+        self.lightroomAlbumName = defaults.string(forKey: "lightroomAlbumName") ?? ""
         self.lightroomAlbumId = defaults.string(forKey: "lightroomAlbumId") ?? ""
         self.lightroomSyncAllFormats = defaults.object(forKey: "lightroomSyncAllFormats") as? Bool ?? false
     }

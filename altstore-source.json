@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.7",
+          "buildVersion": "13",
+          "date": "2026-12-07T21:13:00-03:00",
+          "localizedDescription": "• Abas Câmera, Drive e Lightroom reorganizadas em pastas expansíveis limpas com resumo compacto (iOS + Android)\n• Removido campo manual de álbum no Lightroom — seleção direta pela lista de álbuns da sua nuvem Adobe\n• Novo FAQ prático de uso do Adobe Lightroom e do Google Drive",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.7/CanonDrop-v1.2.7-iOS.ipa",
+          "size": 2410564,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.6",
           "buildVersion": "12",
           "date": "2026-12-07T21:04:00-03:00",

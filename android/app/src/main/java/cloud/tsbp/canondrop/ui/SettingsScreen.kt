@@ -38,10 +38,13 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -466,7 +469,17 @@ fun SettingsScreen(repository: TransferRepository) {
                 }
 
                 SettingsTab.CAMERA -> {
-                    SettingsSection("Onde Salvar") {
+                    val activeFormats = buildList {
+                        if (s.acceptJpegAndHeif) add("JPG/HEIF")
+                        if (s.acceptRaw) add("RAW")
+                        if (s.acceptVideo) add("Vídeo")
+                    }.joinToString(" • ").ifEmpty { "Nenhum" }
+
+                    CollapsibleSection(
+                        title = "Onde Salvar",
+                        subtitle = "${s.destination.title} • RAW → ${s.rawDestination.title}",
+                        icon = Icons.Default.Folder
+                    ) {
                         Text("JPEG / HEIF / Vídeos", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
                         SaveDestination.entries.forEach { dest ->
                             Row(
@@ -518,7 +531,11 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
                     }
 
-                    SettingsSection("Formatos e Segundo Plano") {
+                    CollapsibleSection(
+                        title = "Formatos Aceitos",
+                        subtitle = activeFormats,
+                        icon = Icons.Default.Tune
+                    ) {
                         ToggleRow("Aceitar JPEG / HEIF (.JPG, .HIF)", s.acceptJpegAndHeif) { v ->
                             repository.settings.update { it.copy(acceptJpegAndHeif = v) }
                         }
@@ -528,6 +545,13 @@ fun SettingsScreen(repository: TransferRepository) {
                         ToggleRow("Aceitar Vídeos (.MP4, .MOV)", s.acceptVideo) { v ->
                             repository.settings.update { it.copy(acceptVideo = v) }
                         }
+                    }
+
+                    CollapsibleSection(
+                        title = "Segundo Plano e Energia",
+                        subtitle = if (s.keepScreenOnWhenOpen) "Tela sempre acesa • Bateria" else "Otimização de bateria e tela",
+                        icon = Icons.Default.CameraAlt
+                    ) {
                         ToggleRow("Manter tela acesa quando aberto", s.keepScreenOnWhenOpen) { v ->
                             repository.settings.update { it.copy(keepScreenOnWhenOpen = v) }
                         }
@@ -560,7 +584,8 @@ fun SettingsScreen(repository: TransferRepository) {
                                     fontSize = 14.sp
                                 )
                                 Text(
-                                    "Pasta: Meu Drive / ${s.googleDriveFolderName.ifBlank { "CanonDrop" }}${if (s.googleDriveOrganizeByDate) " / AAAA-MM-DD" else ""}",
+                                    if (driveState.isSignedIn) "Pasta: Meu Drive / ${s.googleDriveFolderName.ifBlank { "CanonDrop" }}"
+                                    else "Toque abaixo para conectar em 1 toque.",
                                     fontSize = 12.sp,
                                     color = palette.textSecondary
                                 )
@@ -589,26 +614,6 @@ fun SettingsScreen(repository: TransferRepository) {
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Enviar ${driveState.pendingCount} arquivo(s) na fila agora")
-                            }
-                        }
-
-                        if (driveState.completedRecords.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(StudioCardElevated)
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text("Últimos enviados (${driveState.uploadedCountSession}):", fontSize = 11.sp, color = palette.textSecondary)
-                                driveState.completedRecords.take(4).forEach { rec ->
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Default.CloudDone, null, tint = StatusGreen, modifier = Modifier.size(14.dp))
-                                        Text(rec.filename, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                                        Text(FtpServer.formatBytes(rec.byteCount), fontSize = 11.sp, color = palette.textSecondary)
-                                    }
-                                }
                             }
                         }
 
@@ -644,207 +649,29 @@ fun SettingsScreen(repository: TransferRepository) {
                                 }
                             }
                         }
+                    }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showAdvancedDriveClientId = !showAdvancedDriveClientId }
-                                .padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    if (driveState.completedRecords.isNotEmpty()) {
+                        CollapsibleSection(
+                            title = "Últimos Enviados",
+                            subtitle = "${driveState.uploadedCountSession} arquivo(s) nesta sessão",
+                            icon = Icons.Default.History
                         ) {
-                            Text(
-                                if (showAdvancedDriveClientId) "Ocultar opções avançadas"
-                                else "Avançado: usar credencial Google personalizada",
-                                fontSize = 11.sp,
-                                color = palette.textSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                if (showAdvancedDriveClientId) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        if (showAdvancedDriveClientId) {
-                            Text(
-                                if (OAuthConfig.hasBuiltInGoogleClientId)
-                                    "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
-                                else
-                                    "Cole um Android Client ID (.apps.googleusercontent.com) do seu projeto Google Cloud.",
-                                fontSize = 11.sp,
-                                color = palette.textSecondary
-                            )
-
-                            OutlinedTextField(
-                                value = driveClientIdText,
-                                onValueChange = {
-                                    driveClientIdText = it
-                                    repository.driveSync.resetAuthState()
-                                    repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
-                                },
-                                label = { Text("Opcional: substituir Google Client ID") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    if (driveClientIdText.isNotEmpty()) {
-                                        IconButton(onClick = {
-                                            driveClientIdText = ""
-                                            repository.driveSync.resetAuthState()
-                                            repository.settings.update { st -> st.copy(googleClientId = "") }
-                                        }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Limpar Client ID")
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            if (driveClientIdText.isNotBlank() && OAuthConfig.hasBuiltInGoogleClientId) {
-                                OutlinedButton(
-                                    onClick = {
-                                        driveClientIdText = ""
-                                        repository.driveSync.resetAuthState()
-                                        repository.settings.update { st -> st.copy(googleClientId = "") }
-                                        Toast.makeText(context, "Voltando para credencial oficial!", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Voltar para credencial oficial")
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(StudioCardElevated)
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text("Dados do app para projeto próprio no Google Cloud:", fontSize = 11.sp, color = palette.textSecondary)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Pacote: cloud.tsbp.canondrop", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                                    Text(
-                                        "Copiar",
-                                        fontSize = 11.sp,
-                                        color = CanonRed,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable {
-                                            clipboard.setText(AnnotatedString("cloud.tsbp.canondrop"))
-                                            Toast.makeText(context, "Pacote copiado", Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("SHA-1: $sha1", fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                                    Text(
-                                        "Copiar",
-                                        fontSize = 11.sp,
-                                        color = CanonRed,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable {
-                                            clipboard.setText(AnnotatedString(sha1))
-                                            Toast.makeText(context, "SHA-1 copiado", Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
+                            driveState.completedRecords.take(5).forEach { rec ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.CloudDone, null, tint = StatusGreen, modifier = Modifier.size(14.dp))
+                                    Text(rec.filename, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Text(FtpServer.formatBytes(rec.byteCount), fontSize = 11.sp, color = palette.textSecondary)
                                 }
                             }
                         }
                     }
 
-                    // Expandable Google Drive API Authorization FAQ
-                    SettingsSection("FAQ — Como Autorizar a API do Google Drive") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showDriveFaq = !showDriveFaq },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.HelpOutline, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (showDriveFaq) "Ocultar passo a passo e solução de erros"
-                                else "Ver passo a passo completo + solução de erros OAuth",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.accent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                if (showDriveFaq) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = palette.accent
-                            )
-                        }
-
-                        if (showDriveFaq) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    """
-                                    1. Acesse console.cloud.google.com e crie (ou selecione) um projeto.
-                                    2. No menu esquerdo, vá em APIs e serviços → Biblioteca, pesquise "Google Drive API" e clique em ATIVAR.
-                                    3. Vá em APIs e serviços → Tela de permissão OAuth (ou Google Auth Platform → Público-alvo):
-                                       • Escolha tipo Externo (External) e salve.
-                                       • Em "Usuários de teste" (Test users), clique em + ADD USERS e adicione o seu Gmail (obrigatório!).
-                                    4. Vá em APIs e serviços → Credenciais → + Criar credenciais → ID do cliente OAuth:
-                                       • Tipo de aplicativo: Android.
-                                       • Nome do pacote: cloud.tsbp.canondrop (copie acima).
-                                       • Impressão digital SHA-1: copie o SHA-1 exibido acima.
-                                    5. Copie o Client ID gerado (termina em .apps.googleusercontent.com), cole no campo acima e toque em "Conectar Conta Google".
-                                    """.trimIndent(),
-                                    fontSize = 12.sp,
-                                    color = palette.textSecondary,
-                                    lineHeight = 18.sp
-                                )
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(StudioCardElevated)
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text("Erros comuns e como resolver:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        "• Erro 403 access_denied / App não verificado: faltou adicionar seu Gmail em 'Usuários de teste' na Tela de permissão OAuth.",
-                                        fontSize = 11.sp,
-                                        color = palette.textSecondary,
-                                        lineHeight = 16.sp
-                                    )
-                                    Text(
-                                        "• Erro 403 Google Drive API has not been used: ative a 'Google Drive API' na Biblioteca do projeto.",
-                                        fontSize = 11.sp,
-                                        color = palette.textSecondary,
-                                        lineHeight = 16.sp
-                                    )
-                                    Text(
-                                        "• Erro 400 invalid_client / Client ID errado: volte para o CanonDrop, toque no X no campo Client ID, cole o código correto (tipo Android) e conecte novamente.",
-                                        fontSize = 11.sp,
-                                        color = palette.textSecondary,
-                                        lineHeight = 16.sp
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://console.cloud.google.com/apis/credentials"))
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Abrir Google Cloud Console no Navegador")
-                                }
-                            }
-                        }
-                    }
-
-                    SettingsSection("Rede e Preferências de Upload") {
+                    CollapsibleSection(
+                        title = "Rede e Preferências de Upload",
+                        subtitle = "${s.driveNetworkPolicy.shortLabel} • Pasta ${s.googleDriveFolderName.ifBlank { "CanonDrop" }}",
+                        icon = Icons.Default.Tune
+                    ) {
                         Text("Rede para Upload (Wi-Fi / 5G-4G)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.textSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             DriveNetworkPolicy.entries.forEach { policy ->
@@ -880,11 +707,132 @@ fun SettingsScreen(repository: TransferRepository) {
                         ToggleRow("Também subir JPEG/HEIF/Vídeo pro Drive", s.googleDriveSyncAllFormats) { v ->
                             repository.settings.update { it.copy(googleDriveSyncAllFormats = v) }
                         }
+
+                        if (s.rawDestination != RawDestination.GOOGLE_DRIVE) {
+                            OutlinedButton(
+                                onClick = {
+                                    repository.settings.update { it.copy(rawDestination = RawDestination.GOOGLE_DRIVE) }
+                                    Toast.makeText(context, "cRAW configurado para ir ao Google Drive!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Definir Google Drive como destino dos cRAW (.CR3)")
+                            }
+                        }
+                    }
+
+                    CollapsibleSection(
+                        title = "FAQ — Como usar o Google Drive",
+                        subtitle = "Conexão, fila offline e dicas",
+                        icon = Icons.Default.HelpOutline
+                    ) {
+                        Text(
+                            """
+                            • Como conectar: toque em "Conectar Conta Google" acima e autorize o acesso. O CanonDrop acessa apenas a pasta criada por ele mesmo (escopo drive.file).
+                            • Destino dos RAWs: em Ajustes → Câmera → Onde Salvar, escolha "Google Drive" para subir seus cRAW (.CR3) automaticamente.
+                            • Fila offline: se escolher "Apenas Wi-Fi", as fotos ficam salvas na fila e sobem sozinhas assim que conectar no Wi-Fi.
+                            • Lightroom Classic no PC: sincronize a pasta do Google Drive e deixe "Criar subpasta por data" desativado para usar Auto Import.
+                            """.trimIndent(),
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                            lineHeight = 18.sp
+                        )
+                    }
+
+                    CollapsibleSection(
+                        title = "Avançado (Opcional)",
+                        subtitle = "Credencial Google personalizada e SHA-1",
+                        icon = Icons.Default.Key
+                    ) {
+                        Text(
+                            if (OAuthConfig.hasBuiltInGoogleClientId)
+                                "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
+                            else
+                                "Cole um Android Client ID (.apps.googleusercontent.com) do seu projeto Google Cloud.",
+                            fontSize = 11.sp,
+                            color = palette.textSecondary
+                        )
+
+                        OutlinedTextField(
+                            value = driveClientIdText,
+                            onValueChange = {
+                                driveClientIdText = it
+                                repository.driveSync.resetAuthState()
+                                repository.settings.update { st -> st.copy(googleClientId = it.trim()) }
+                            },
+                            label = { Text("Opcional: substituir Google Client ID") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            trailingIcon = {
+                                if (driveClientIdText.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        driveClientIdText = ""
+                                        repository.driveSync.resetAuthState()
+                                        repository.settings.update { st -> st.copy(googleClientId = "") }
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Client ID")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (driveClientIdText.isNotBlank() && OAuthConfig.hasBuiltInGoogleClientId) {
+                            OutlinedButton(
+                                onClick = {
+                                    driveClientIdText = ""
+                                    repository.driveSync.resetAuthState()
+                                    repository.settings.update { st -> st.copy(googleClientId = "") }
+                                    Toast.makeText(context, "Voltando para credencial oficial!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Voltar para credencial oficial")
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(StudioCardElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pacote: cloud.tsbp.canondrop", fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Copiar",
+                                    fontSize = 11.sp,
+                                    color = CanonRed,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString("cloud.tsbp.canondrop"))
+                                        Toast.makeText(context, "Pacote copiado", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("SHA-1: $sha1", fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Copiar",
+                                    fontSize = 11.sp,
+                                    color = CanonRed,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString(sha1))
+                                        Toast.makeText(context, "SHA-1 copiado", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
                 SettingsTab.LIGHTROOM -> {
-                    SettingsSection("Adobe Lightroom Cloud (API v2)") {
+                    val albumLabel = s.lightroomAlbumName.ifBlank { "Todas as Fotos" }
+
+                    SettingsSection("Adobe Lightroom Cloud") {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -895,8 +843,8 @@ fun SettingsScreen(repository: TransferRepository) {
                                     fontSize = 14.sp
                                 )
                                 Text(
-                                    if (lrState.isSignedIn) "Álbum: ${s.lightroomAlbumName.ifBlank { "Todas as Fotos" }}"
-                                    else "Envie cRAW (.CR3) direto para seu catálogo do Lightroom Cloud.",
+                                    if (lrState.isSignedIn) "Álbum: $albumLabel"
+                                    else "Envie cRAW (.CR3) direto para seu Lightroom Cloud.",
                                     fontSize = 12.sp,
                                     color = palette.textSecondary
                                 )
@@ -933,189 +881,10 @@ fun SettingsScreen(repository: TransferRepository) {
                             }
                         }
 
-                        if (lrState.completedRecords.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(StudioCardElevated)
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text("Últimos enviados (${lrState.uploadedCountSession}):", fontSize = 11.sp, color = palette.textSecondary)
-                                lrState.completedRecords.take(4).forEach { rec ->
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Default.CloudDone, null, tint = StatusCyan, modifier = Modifier.size(14.dp))
-                                        Text(rec.filename, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                                        Text(FtpServer.formatBytes(rec.byteCount), fontSize = 11.sp, color = palette.textSecondary)
-                                    }
-                                }
-                            }
-                        }
-
                         if (lrState.authError != null) {
                             Text(lrState.authError!!, color = StatusOrange, fontSize = 12.sp)
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = {
-                                    repository.settings.update { st ->
-                                        st.copy(
-                                            adobeClientId = adobeClientIdText.trim(),
-                                            adobeClientSecret = adobeClientSecretText.trim()
-                                        )
-                                    }
-                                    repository.lightroomSync.startSignIn(context)
-                                },
-                                enabled = s.effectiveAdobeClientId.isNotBlank() && !lrState.isAuthenticating,
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    when {
-                                        lrState.isAuthenticating -> "Aguardando Adobe..."
-                                        lrState.isSignedIn -> "Reconectar Adobe"
-                                        else -> "Conectar Conta Adobe Lightroom"
-                                    }
-                                )
-                            }
-                            if (lrState.isAuthenticating) {
-                                OutlinedButton(onClick = { repository.lightroomSync.resetAuthState() }) {
-                                    Text("Cancelar")
-                                }
-                            } else if (lrState.isSignedIn) {
-                                OutlinedButton(onClick = { repository.lightroomSync.signOut() }) {
-                                    Text("Sair")
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showAdvancedAdobeClientId = !showAdvancedAdobeClientId }
-                                .padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (showAdvancedAdobeClientId) "Ocultar opções avançadas"
-                                else "Avançado: usar credencial Adobe personalizada",
-                                fontSize = 11.sp,
-                                color = palette.textSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                if (showAdvancedAdobeClientId) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        if (showAdvancedAdobeClientId) {
-                            Text(
-                                if (OAuthConfig.hasBuiltInAdobeClientId)
-                                    "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
-                                else
-                                    "Informe um Adobe Client ID criado no Adobe Developer Console.",
-                                fontSize = 11.sp,
-                                color = palette.textSecondary
-                            )
-
-                            OutlinedTextField(
-                                value = adobeClientIdText,
-                                onValueChange = {
-                                    adobeClientIdText = it
-                                    repository.lightroomSync.resetAuthState()
-                                    repository.settings.update { st -> st.copy(adobeClientId = it.trim()) }
-                                },
-                                label = { Text("Opcional: substituir Adobe Client ID") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    if (adobeClientIdText.isNotEmpty()) {
-                                        IconButton(onClick = {
-                                            adobeClientIdText = ""
-                                            repository.lightroomSync.resetAuthState()
-                                            repository.settings.update { st -> st.copy(adobeClientId = "") }
-                                        }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Limpar Adobe Client ID")
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            OutlinedTextField(
-                                value = adobeClientSecretText,
-                                onValueChange = {
-                                    adobeClientSecretText = it
-                                    repository.settings.update { st -> st.copy(adobeClientSecret = it.trim()) }
-                                },
-                                label = { Text("Client Secret (opcional p/ Native PKCE)") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    if (adobeClientSecretText.isNotEmpty()) {
-                                        IconButton(onClick = {
-                                            adobeClientSecretText = ""
-                                            repository.settings.update { st -> st.copy(adobeClientSecret = "") }
-                                        }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Limpar Client Secret")
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            if ((adobeClientIdText.isNotBlank() || adobeClientSecretText.isNotBlank()) && OAuthConfig.hasBuiltInAdobeClientId) {
-                                OutlinedButton(
-                                    onClick = {
-                                        adobeClientIdText = ""
-                                        adobeClientSecretText = ""
-                                        repository.lightroomSync.resetAuthState()
-                                        repository.settings.update { st -> st.copy(adobeClientId = "", adobeClientSecret = "") }
-                                        Toast.makeText(context, "Voltando para credencial oficial!", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Voltar para credencial oficial")
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(StudioCardElevated)
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text("Redirect URI (Adobe Developer Console):", fontSize = 11.sp, color = palette.textSecondary)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        "https://garfnadeck.github.io/canondrop/lightroom-callback.html",
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        "Copiar",
-                                        fontSize = 11.sp,
-                                        color = CanonRed,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable {
-                                            clipboard.setText(AnnotatedString("https://garfnadeck.github.io/canondrop/lightroom-callback.html"))
-                                            Toast.makeText(context, "Redirect URI copiado", Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    SettingsSection("Preferências do Catálogo Lightroom") {
                         if (lrState.isSignedIn) {
                             OutlinedButton(
                                 onClick = {
@@ -1127,28 +896,56 @@ fun SettingsScreen(repository: TransferRepository) {
                             ) {
                                 Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(
-                                    if (s.lightroomAlbumName.isBlank()) "Escolher Álbum (Todas as Fotos)"
-                                    else "Escolher Álbum: ${s.lightroomAlbumName}",
-                                    maxLines = 1
-                                )
+                                Text("Escolher Álbum: $albumLabel", maxLines = 1)
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        repository.settings.update { st ->
+                                            st.copy(
+                                                adobeClientId = adobeClientIdText.trim(),
+                                                adobeClientSecret = adobeClientSecretText.trim()
+                                            )
+                                        }
+                                        repository.lightroomSync.startSignIn(context)
+                                    },
+                                    enabled = s.effectiveAdobeClientId.isNotBlank() && !lrState.isAuthenticating,
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (lrState.isAuthenticating) "Aguardando Adobe..." else "Conectar Conta Adobe Lightroom")
+                                }
+                                if (lrState.isAuthenticating) {
+                                    OutlinedButton(onClick = { repository.lightroomSync.resetAuthState() }) {
+                                        Text("Cancelar")
+                                    }
+                                }
                             }
                         }
+                    }
 
-                        OutlinedTextField(
-                            value = lrAlbumText,
-                            onValueChange = {
-                                lrAlbumText = it
-                                val match = lrState.availableAlbums.firstOrNull { a -> a.name.equals(it.trim(), ignoreCase = true) }
-                                repository.settings.update { st ->
-                                    st.copy(lightroomAlbumName = it, lightroomAlbumId = match?.id ?: "")
+                    if (lrState.completedRecords.isNotEmpty()) {
+                        CollapsibleSection(
+                            title = "Últimos Enviados",
+                            subtitle = "${lrState.uploadedCountSession} arquivo(s) nesta sessão",
+                            icon = Icons.Default.History
+                        ) {
+                            lrState.completedRecords.take(5).forEach { rec ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.CloudDone, null, tint = StatusCyan, modifier = Modifier.size(14.dp))
+                                    Text(rec.filename, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Text(FtpServer.formatBytes(rec.byteCount), fontSize = 11.sp, color = palette.textSecondary)
                                 }
-                            },
-                            label = { Text("Nome manual do álbum (vazio = Todas as Fotos)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            }
+                        }
+                    }
 
+                    CollapsibleSection(
+                        title = "Preferências do Catálogo",
+                        subtitle = if (s.rawDestination == RawDestination.ADOBE_LIGHTROOM) "Destino principal dos cRAW • $albumLabel" else "Destino secundário • $albumLabel",
+                        icon = Icons.Default.Tune
+                    ) {
                         ToggleRow("Também enviar JPEG/HEIF além do RAW", s.lightroomSyncAllFormats) { v ->
                             repository.settings.update { it.copy(lightroomSyncAllFormats = v) }
                         }
@@ -1171,61 +968,110 @@ fun SettingsScreen(repository: TransferRepository) {
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+
+                        if (lrState.isSignedIn) {
+                            OutlinedButton(
+                                onClick = { repository.lightroomSync.signOut() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Desconectar Conta Adobe")
+                            }
+                        }
                     }
 
-                    SettingsSection("FAQ — Como Autorizar a API do Lightroom") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showLrFaq = !showLrFaq },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.HelpOutline, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (showLrFaq) "Ocultar passo a passo Adobe"
-                                else "Ver passo a passo no Adobe Developer Console",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.accent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                if (showLrFaq) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = palette.accent
-                            )
-                        }
+                    CollapsibleSection(
+                        title = "FAQ — Como usar o Adobe Lightroom",
+                        subtitle = "Álbuns, Lightroom Classic e dicas",
+                        icon = Icons.Default.HelpOutline
+                    ) {
+                        Text(
+                            """
+                            1. Conecte sua conta Adobe Creative Cloud (com assinatura ativa do Lightroom).
+                            2. Escolha o destino dos RAWs: abra "Preferências do Catálogo" acima e toque em "Definir Lightroom como destino dos cRAW" (ou altere em Ajustes → Câmera → Onde Salvar).
+                            3. Álbuns por evento/ensaio: crie o álbum no app Adobe Lightroom (ex.: "casamento - oliver") e selecione ele pelo botão "Escolher Álbum" acima. A API da Adobe só permite selecionar álbuns já criados.
+                            4. Onde ver as fotos:
+                               • Lightroom Mobile / Web: em "Todas as fotos" ou no álbum selecionado.
+                               • Lightroom Classic (PC/Mac): em "Todas as fotografias sincronizadas" e em "Coleções → Do Lightroom".
+                            5. Rede (Wi-Fi / 5G): segue a política configurada na aba Drive (se estiver sem rede permitida, as fotos ficam na fila e sobem automaticamente depois).
+                            """.trimIndent(),
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                            lineHeight = 18.sp
+                        )
+                    }
 
-                        if (showLrFaq) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    """
-                                    1. Acesse developer.adobe.com/console e faça login com sua conta Adobe Creative Cloud.
-                                    2. Crie um projeto → "+ Add API" → selecione "Lightroom Services".
-                                    3. Configure o Redirect URI na credencial OAuth:
-                                       • Default Redirect URI: https://garfnadeck.github.io/canondrop/lightroom-callback.html
-                                       • Redirect URI Pattern: https://garfnadeck\.github\.io/canondrop/lightroom-callback\.html
-                                    4. Copie o Client ID (API Key) gerado e cole no campo acima.
-                                    5. Toque em "Conectar Conta Adobe". As fotos sobem direto para seu catálogo (Lightroom Mobile, Web e Classic Sync).
-                                    """.trimIndent(),
-                                    fontSize = 12.sp,
-                                    color = palette.textSecondary,
-                                    lineHeight = 18.sp
-                                )
+                    CollapsibleSection(
+                        title = "Avançado (Opcional)",
+                        subtitle = "Credencial Adobe personalizada",
+                        icon = Icons.Default.Key
+                    ) {
+                        Text(
+                            if (OAuthConfig.hasBuiltInAdobeClientId)
+                                "Usando credencial oficial embutida (oculta por segurança). Deixe em branco para manter o padrão oficial."
+                            else
+                                "Informe um Adobe Client ID criado no Adobe Developer Console.",
+                            fontSize = 11.sp,
+                            color = palette.textSecondary
+                        )
 
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.adobe.com/console"))
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Abrir Adobe Developer Console")
+                        OutlinedTextField(
+                            value = adobeClientIdText,
+                            onValueChange = {
+                                adobeClientIdText = it
+                                repository.lightroomSync.resetAuthState()
+                                repository.settings.update { st -> st.copy(adobeClientId = it.trim()) }
+                            },
+                            label = { Text("Opcional: substituir Adobe Client ID") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            trailingIcon = {
+                                if (adobeClientIdText.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        adobeClientIdText = ""
+                                        repository.lightroomSync.resetAuthState()
+                                        repository.settings.update { st -> st.copy(adobeClientId = "") }
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Adobe Client ID")
+                                    }
                                 }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = adobeClientSecretText,
+                            onValueChange = {
+                                adobeClientSecretText = it
+                                repository.settings.update { st -> st.copy(adobeClientSecret = it.trim()) }
+                            },
+                            label = { Text("Client Secret (opcional p/ Native PKCE)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            trailingIcon = {
+                                if (adobeClientSecretText.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        adobeClientSecretText = ""
+                                        repository.settings.update { st -> st.copy(adobeClientSecret = "") }
+                                    }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpar Client Secret")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if ((adobeClientIdText.isNotBlank() || adobeClientSecretText.isNotBlank()) && OAuthConfig.hasBuiltInAdobeClientId) {
+                            OutlinedButton(
+                                onClick = {
+                                    adobeClientIdText = ""
+                                    adobeClientSecretText = ""
+                                    repository.lightroomSync.resetAuthState()
+                                    repository.settings.update { st -> st.copy(adobeClientId = "", adobeClientSecret = "") }
+                                    Toast.makeText(context, "Voltando para credencial oficial!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Voltar para credencial oficial")
                             }
                         }
                     }
@@ -1406,6 +1252,48 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
             content()
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSection(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    initiallyExpanded: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val palette = LocalStudioPalette.current
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = StudioCard),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, StudioBorder)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(subtitle, fontSize = 11.sp, color = palette.textSecondary, maxLines = 1)
+                }
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = palette.textSecondary
+                )
+            }
+            if (expanded) {
+                content()
+            }
         }
     }
 }

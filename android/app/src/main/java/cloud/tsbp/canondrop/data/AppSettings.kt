@@ -73,7 +73,7 @@ data class SettingsState(
     val appTheme: AppTheme = AppTheme.L_SERIES_OLED,
     val adobeClientId: String = "",
     val adobeClientSecret: String = "",
-    val lightroomAlbumName: String = "CanonDrop",
+    val lightroomAlbumName: String = "",
     val lightroomAlbumId: String = "",
     val lightroomSyncAllFormats: Boolean = false
 ) {
@@ -155,7 +155,7 @@ class AppSettings(context: Context) {
                 } else saved
             },
             adobeClientSecret = prefs.getString("adobeClientSecret", "") ?: "",
-            lightroomAlbumName = prefs.getString("lightroomAlbumName", "CanonDrop") ?: "CanonDrop",
+            lightroomAlbumName = prefs.getString("lightroomAlbumName", "") ?: "",
             lightroomAlbumId = prefs.getString("lightroomAlbumId", "") ?: "",
             lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false)
         )

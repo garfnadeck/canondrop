@@ -248,103 +248,143 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Tab 2: Câmera (Destinos, Formatos e 2º Plano)
+    // MARK: - Tab 2: Câmera (Pastas expansíveis enxutas)
 
     private var cameraSettingsTab: some View {
         @Bindable var settings = manager.settings
         let theme = settings.appTheme
 
+        let activeFormats: String = {
+            var parts: [String] = []
+            if settings.acceptJPEGAndHEIF { parts.append("JPG/HEIF") }
+            if settings.acceptRAW { parts.append("RAW") }
+            if settings.acceptVideo { parts.append("Vídeo") }
+            return parts.isEmpty ? "Nenhum" : parts.joined(separator: " • ")
+        }()
+
         return Form {
             Section {
-                Picker("JPEG / HEIF / Vídeos", selection: $settings.destination) {
-                    ForEach(SaveDestination.allCases) { dest in
-                        Text(dest.title).tag(dest)
+                DisclosureGroup {
+                    Picker("JPEG / HEIF / Vídeos", selection: $settings.destination) {
+                        ForEach(SaveDestination.allCases) { dest in
+                            Text(dest.title).tag(dest)
+                        }
                     }
-                }
 
-                if settings.destination != .filesOnly {
-                    HStack {
-                        Text("Álbum no Fotos")
-                        Spacer()
-                        TextField("CanonDrop", text: $settings.albumName)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Picker("cRAW / RAW (.CR3)", selection: $settings.rawDestination) {
-                    ForEach(RAWDestination.allCases) { dest in
-                        Text(dest.title).tag(dest)
-                    }
-                }
-
-                if settings.rawDestination == .externalFolder {
-                    Button {
-                        showFolderPicker = true
-                    } label: {
+                    if settings.destination != .filesOnly {
                         HStack {
-                            Label("Pasta Externa (Arquivos)", systemImage: "folder.badge.plus")
+                            Text("Álbum no Fotos")
                             Spacer()
-                            Text(settings.externalFolderName ?? "Escolher...")
-                                .font(.caption)
-                                .foregroundStyle(settings.externalFolderName != nil ? .green : .orange)
+                            TextField("CanonDrop", text: $settings.albumName)
+                                .multilineTextAlignment(.trailing)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                }
-            } header: {
-                Text("Onde Salvar")
-            }
 
-            Section {
-                Toggle("JPEG / HEIF (.JPG, .HIF)", isOn: $settings.acceptJPEGAndHEIF)
-                Toggle("RAW Canon (.CR3, .CR2, .DNG)", isOn: $settings.acceptRAW)
-                Toggle("Vídeos (.MP4, .MOV)", isOn: $settings.acceptVideo)
-            } header: {
-                Text("Formatos Aceitos")
-            }
-
-            Section {
-                Picker("Modo 2º Plano", selection: $settings.backgroundMode) {
-                    ForEach(BackgroundKeepAliveMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .onChange(of: settings.backgroundMode) { _, _ in
-                    manager.syncBackgroundKeeper()
-                }
-
-                Toggle("Gravar GPS automático (Geotagging)", isOn: $settings.geotagPhotos)
-                    .onChange(of: settings.geotagPhotos) { _, enabled in
-                        if enabled {
-                            manager.backgroundKeeper.requestAlwaysLocationPermission()
+                    Picker("cRAW / RAW (.CR3)", selection: $settings.rawDestination) {
+                        ForEach(RAWDestination.allCases) { dest in
+                            Text(dest.title).tag(dest)
                         }
+                    }
+
+                    if settings.rawDestination == .externalFolder {
+                        Button {
+                            showFolderPicker = true
+                        } label: {
+                            HStack {
+                                Label("Pasta Externa (Arquivos)", systemImage: "folder.badge.plus")
+                                Spacer()
+                                Text(settings.externalFolderName ?? "Escolher...")
+                                    .font(.caption)
+                                    .foregroundStyle(settings.externalFolderName != nil ? .green : .orange)
+                            }
+                        }
+                    }
+                } label: {
+                    folderHeader(
+                        icon: "folder.fill",
+                        title: "Onde Salvar",
+                        subtitle: "\(settings.destination.title) • RAW → \(settings.rawDestination.title)"
+                    )
+                }
+
+                DisclosureGroup {
+                    Toggle("JPEG / HEIF (.JPG, .HIF)", isOn: $settings.acceptJPEGAndHEIF)
+                    Toggle("RAW Canon (.CR3, .CR2, .DNG)", isOn: $settings.acceptRAW)
+                    Toggle("Vídeos (.MP4, .MOV)", isOn: $settings.acceptVideo)
+                } label: {
+                    folderHeader(
+                        icon: "doc.on.doc.fill",
+                        title: "Formatos Aceitos",
+                        subtitle: activeFormats
+                    )
+                }
+
+                DisclosureGroup {
+                    Picker("Modo 2º Plano", selection: $settings.backgroundMode) {
+                        ForEach(BackgroundKeepAliveMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .onChange(of: settings.backgroundMode) { _, _ in
                         manager.syncBackgroundKeeper()
                     }
 
-                Picker("Notificações na Tela", selection: $settings.notificationStyle) {
-                    ForEach(NotificationStyle.allCases) { style in
-                        Text(style.title).tag(style)
-                    }
-                }
-                .onChange(of: settings.notificationStyle) { _, newStyle in
-                    if newStyle != .off {
-                        manager.requestPermissionsIfNeeded()
-                    }
-                }
+                    Toggle("Gravar GPS automático (Geotagging)", isOn: $settings.geotagPhotos)
+                        .onChange(of: settings.geotagPhotos) { _, enabled in
+                            if enabled {
+                                manager.backgroundKeeper.requestAlwaysLocationPermission()
+                            }
+                            manager.syncBackgroundKeeper()
+                        }
 
-                Toggle("Manter tela acesa quando aberto", isOn: $settings.keepScreenAwakeWhenOpen)
-                    .onChange(of: settings.keepScreenAwakeWhenOpen) { _, _ in
-                        manager.syncIdleTimer()
+                    Picker("Notificações na Tela", selection: $settings.notificationStyle) {
+                        ForEach(NotificationStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
                     }
-            } header: {
-                Text("Segundo Plano e Notificações")
+                    .onChange(of: settings.notificationStyle) { _, newStyle in
+                        if newStyle != .off {
+                            manager.requestPermissionsIfNeeded()
+                        }
+                    }
+
+                    Toggle("Manter tela acesa quando aberto", isOn: $settings.keepScreenAwakeWhenOpen)
+                        .onChange(of: settings.keepScreenAwakeWhenOpen) { _, _ in
+                            manager.syncIdleTimer()
+                        }
+                } label: {
+                    folderHeader(
+                        icon: "moon.stars.fill",
+                        title: "Segundo Plano e Notificações",
+                        subtitle: "\(settings.backgroundMode.title) • GPS \(settings.geotagPhotos ? "On" : "Off")"
+                    )
+                }
             }
         }
         .scrollContentBackground(.hidden)
         .background(theme.background)
     }
 
-    // MARK: - Tab 3: Google Drive Sync (Wi-Fi / 4G-5G + Fila + Histórico)
+    private func folderHeader(icon: String, title: String, subtitle: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.subheadline)
+                .foregroundStyle(Color("AccentColor"))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: - Tab 3: Google Drive Sync (Pastas expansíveis enxutas)
 
     private var driveSettingsTab: some View {
         @Bindable var settings = manager.settings
@@ -360,7 +400,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(drive.isSignedIn ? "Google Drive Conectado" : "Google Drive Desconectado")
                             .font(.subheadline.weight(.semibold))
-                        Text(drive.isSignedIn ? "Pasta: \(drive.targetFolderDisplayPath)" : "Conecte sua conta para subir cRAW (.CR3) automaticamente.")
+                        Text(drive.isSignedIn ? drive.targetFolderDisplayPath : "Toque abaixo para conectar em 1 toque.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -421,121 +461,117 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
+            }
+
+            Section {
+                if !drive.completedRecords.isEmpty {
+                    DisclosureGroup {
+                        ForEach(drive.completedRecords.prefix(5)) { rec in
+                            HStack {
+                                Image(systemName: "checkmark.icloud.fill")
+                                    .foregroundStyle(.green)
+                                    .font(.caption)
+                                Text(rec.filename)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(ByteCountFormatter.string(fromByteCount: Int64(rec.byteCount), countStyle: .file)) • \(rec.uploadedAt.formatted(date: .omitted, time: .shortened))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } label: {
+                        folderHeader(
+                            icon: "clock.arrow.circlepath",
+                            title: "Últimos Enviados",
+                            subtitle: "\(drive.uploadedCountThisSession) arquivo(s) nesta sessão"
+                        )
+                    }
+                }
+
+                DisclosureGroup {
+                    Picker("Rede para Upload", selection: $settings.googleDriveNetworkPolicy) {
+                        ForEach(DriveUploadNetworkPolicy.allCases) { policy in
+                            Text(policy.title).tag(policy)
+                        }
+                    }
+                    .onChange(of: settings.googleDriveNetworkPolicy) { _, _ in
+                        drive.handleNetworkOrPolicyChange()
+                    }
+
+                    HStack {
+                        Text("Pasta no Google Drive")
+                        Spacer()
+                        TextField("CanonDrop", text: $settings.googleDriveFolderName)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Toggle("Criar subpasta por data (AAAA-MM-DD)", isOn: $settings.googleDriveOrganizeByDate)
+                    Toggle("Subir também JPEG/HEIF além do RAW", isOn: $settings.googleDriveSyncAllFormats)
+                    Toggle("Apagar cópia local após upload", isOn: $settings.deleteLocalAfterDriveUpload)
+
+                    if settings.rawDestination != .googleDrive {
+                        Button {
+                            settings.rawDestination = .googleDrive
+                        } label: {
+                            Label("Definir Google Drive como destino dos cRAW", systemImage: "arrow.right.circle.fill")
+                        }
+                    }
+                } label: {
+                    folderHeader(
+                        icon: "slider.horizontal.3",
+                        title: "Rede e Preferências de Upload",
+                        subtitle: "\(settings.googleDriveNetworkPolicy.shortLabel) • Pasta \(settings.googleDriveFolderName.isEmpty ? "CanonDrop" : settings.googleDriveFolderName)"
+                    )
+                }
 
                 NavigationLink {
                     GoogleDriveSetupView()
                 } label: {
-                    Label(drive.isSignedIn ? "Conta Google e Histórico Completo" : "Opções Avançadas da Conta Google", systemImage: "person.crop.circle.badge.checkmark")
-                }
-            } header: {
-                Text("Google Drive Sync")
-            }
-
-            if !drive.completedRecords.isEmpty {
-                Section {
-                    ForEach(drive.completedRecords.prefix(5)) { rec in
-                        HStack {
-                            Image(systemName: "checkmark.icloud.fill")
-                                .foregroundStyle(.green)
-                                .font(.caption)
-                            Text(rec.filename)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                            Spacer()
-                            Text("\(ByteCountFormatter.string(fromByteCount: Int64(rec.byteCount), countStyle: .file)) • \(rec.uploadedAt.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("Últimos Enviados (\(drive.uploadedCountThisSession))")
-                }
-            }
-
-            Section {
-                Picker("Rede para Upload (Wi-Fi / 5G-4G)", selection: $settings.googleDriveNetworkPolicy) {
-                    ForEach(DriveUploadNetworkPolicy.allCases) { policy in
-                        Text(policy.title).tag(policy)
-                    }
-                }
-                .onChange(of: settings.googleDriveNetworkPolicy) { _, _ in
-                    drive.handleNetworkOrPolicyChange()
+                    folderHeader(
+                        icon: "person.crop.circle.badge.checkmark",
+                        title: "Conta Google e Histórico",
+                        subtitle: drive.isSignedIn ? (drive.connectedEmail ?? "Gerenciar conta e fila") : "Opções avançadas"
+                    )
                 }
 
-                HStack {
-                    Text("Pasta no Google Drive")
-                    Spacer()
-                    TextField("CanonDrop", text: $settings.googleDriveFolderName)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(.secondary)
-                }
-
-                Toggle("Criar subpasta por data (AAAA-MM-DD)", isOn: $settings.googleDriveOrganizeByDate)
-                Toggle("Subir também JPEG/HEIF além do RAW", isOn: $settings.googleDriveSyncAllFormats)
-                Toggle("Apagar cópia local após upload", isOn: $settings.deleteLocalAfterDriveUpload)
-            } header: {
-                Text("Preferências de Sincronização")
-            } footer: {
-                Text("Para o Auto Import do Lightroom Classic no PC, mantenha 'Criar subpasta por data' desativado.")
-            }
-
-            Section {
-                DisclosureGroup("Passo a passo + Solução de erros OAuth") {
-                    VStack(alignment: .leading, spacing: 10) {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("""
-                        1. Acesse console.cloud.google.com e crie (ou selecione) um projeto.
-                        2. Vá em APIs e serviços → Biblioteca, pesquise "Google Drive API" e clique em ATIVAR.
-                        3. Em Tela de permissão OAuth (Externo) → Usuários de teste, adicione seu Gmail (obrigatório!).
-                        4. Em Credenciais → + Criar credenciais → ID do cliente OAuth:
-                           • Tipo: iOS
-                           • ID do pacote (Bundle ID): cloud.tsbp.canondrop
-                        5. Cole o Client ID (.apps.googleusercontent.com) em "Conta Google" acima e conecte.
+                        • Como conectar: toque em "Conectar Conta Google" acima e autorize o acesso. O CanonDrop só enxerga a pasta criada por ele mesmo (escopo drive.file).
+                        • Destino dos RAWs: em Ajustes → Câmera → Onde Salvar, escolha "Google Drive" para enviar seus cRAW (.CR3) automaticamente.
+                        • Rede (Wi-Fi / 5G): se escolher "Apenas Wi-Fi", as fotos ficam salvas na fila offline e sobem assim que voltar para o Wi-Fi.
+                        • Lightroom Classic no PC: sincronize a pasta do Google Drive e deixe "Criar subpasta por data" desativado para usar Auto Import.
                         """)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineSpacing(3)
-
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Erros comuns:")
-                                .font(.caption.weight(.bold))
-                            Text("• 403 access_denied: adicione seu Gmail em 'Usuários de teste'.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Text("• 403 Drive API disabled: ative a 'Google Drive API' na Biblioteca.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Text("• 400 invalid_client: confira se criou credencial do tipo iOS e colou o Client ID sem espaços.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10))
-
-                        if let consoleURL = URL(string: "https://console.cloud.google.com/apis/credentials") {
-                            Button("Abrir Google Cloud Console") {
-                                openURL(consoleURL)
-                            }
-                            .buttonStyle(.bordered)
-                            .font(.caption.weight(.semibold))
-                        }
                     }
-                    .padding(.top, 6)
+                    .padding(.vertical, 4)
+                } label: {
+                    folderHeader(
+                        icon: "questionmark.circle.fill",
+                        title: "FAQ — Como usar o Google Drive",
+                        subtitle: "Conexão, fila offline e dicas"
+                    )
                 }
-            } header: {
-                Text("FAQ — Autorizar API do Google Drive")
             }
         }
         .scrollContentBackground(.hidden)
         .background(theme.background)
     }
 
-    // MARK: - Tab 4: Adobe Lightroom Cloud API v2
+    // MARK: - Tab 4: Adobe Lightroom Cloud (Pastas expansíveis enxutas)
 
     private var lightroomSettingsTab: some View {
         @Bindable var settings = manager.settings
         let lr = manager.lightroomSync
         let theme = settings.appTheme
+
+        let albumDisplay = settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Todas as Fotos"
+            : settings.lightroomAlbumName
 
         return Form {
             Section {
@@ -548,7 +584,7 @@ struct SettingsView: View {
                             .font(.subheadline.weight(.semibold))
                         Text(lr.isSignedIn
                              ? (lr.connectedAccountName ?? "Catálogo sincronizado na nuvem Adobe")
-                             : "Envie cRAW (.CR3) e fotos direto para seu catálogo do Lightroom Cloud.")
+                             : "Envie cRAW (.CR3) direto para seu Lightroom Cloud.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -583,18 +619,34 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                     }
 
+                    Button {
+                        albumSearchText = ""
+                        showLightroomAlbumPicker = true
+                        Task { await lr.fetchAlbums() }
+                    } label: {
+                        HStack {
+                            Label("Escolher Álbum do Lightroom", systemImage: "folder.badge.gearshape")
+                            Spacer()
+                            if lr.isLoadingAlbums {
+                                ProgressView()
+                            } else {
+                                Text(albumDisplay)
+                                    .font(.caption)
+                                    .foregroundStyle(.cyan)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
                     if lr.pendingCount > 0 {
                         Button {
                             lr.retryFailedAndProcess(forceNetwork: true)
                         } label: {
                             Label("Enviar \(lr.pendingCount) arquivo(s) na fila agora", systemImage: "arrow.up.circle.fill")
                         }
-                    }
-
-                    Button(role: .destructive) {
-                        lr.signOut()
-                    } label: {
-                        Label("Desconectar Conta Adobe", systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 } else {
                     Button {
@@ -614,103 +666,96 @@ struct SettingsView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(lr.isAuthenticating || settings.effectiveAdobeClientID.isEmpty)
                 }
-            } header: {
-                Text("Adobe Lightroom Cloud (API v2)")
-            } footer: {
-                Text("As fotos aparecem automaticamente no Lightroom Mobile, Lightroom Web e Lightroom Classic (Sync) na sua conta Creative Cloud.")
-            }
-
-            if !lr.completedRecords.isEmpty {
-                Section {
-                    ForEach(lr.completedRecords.prefix(5)) { rec in
-                        HStack {
-                            Image(systemName: "checkmark.icloud.fill")
-                                .foregroundStyle(.cyan)
-                                .font(.caption)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(rec.filename)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                if !rec.albumName.isEmpty {
-                                    Text("Álbum: \(rec.albumName)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            Text("\(ByteCountFormatter.string(fromByteCount: Int64(rec.byteCount), countStyle: .file)) • \(rec.uploadedAt.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("Últimos Enviados ao Lightroom (\(lr.uploadedCountThisSession))")
-                }
             }
 
             Section {
-                if lr.isSignedIn {
-                    Button {
-                        albumSearchText = ""
-                        showLightroomAlbumPicker = true
-                        Task { await lr.fetchAlbums() }
-                    } label: {
-                        HStack {
-                            Label("Escolher Álbum do Lightroom", systemImage: "folder.badge.gearshape")
-                            Spacer()
-                            if lr.isLoadingAlbums {
-                                ProgressView()
-                            } else {
-                                Text(settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                     ? "Todas as Fotos"
-                                     : settings.lightroomAlbumName)
-                                    .font(.caption)
+                if !lr.completedRecords.isEmpty {
+                    DisclosureGroup {
+                        ForEach(lr.completedRecords.prefix(5)) { rec in
+                            HStack {
+                                Image(systemName: "checkmark.icloud.fill")
                                     .foregroundStyle(.cyan)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(rec.filename)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                    if !rec.albumName.isEmpty {
+                                        Text("Álbum: \(rec.albumName)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Text("\(ByteCountFormatter.string(fromByteCount: Int64(rec.byteCount), countStyle: .file)) • \(rec.uploadedAt.formatted(date: .omitted, time: .shortened))")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                    }
-                }
-
-                HStack {
-                    Text("Nome manual do álbum")
-                    Spacer()
-                    TextField("Todas as Fotos", text: $settings.lightroomAlbumName)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(.secondary)
-                        .onChange(of: settings.lightroomAlbumName) { _, newValue in
-                            if let match = lr.availableAlbums.first(where: { $0.name.caseInsensitiveCompare(newValue.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame }) {
-                                settings.lightroomAlbumId = match.id
-                            } else {
-                                settings.lightroomAlbumId = ""
-                            }
-                        }
-                }
-
-                Toggle("Enviar também JPEG/HEIF além do RAW", isOn: $settings.lightroomSyncAllFormats)
-
-                if settings.rawDestination != .adobeLightroom {
-                    Button {
-                        settings.rawDestination = .adobeLightroom
                     } label: {
-                        Label("Definir Lightroom como destino dos cRAW (.CR3)", systemImage: "arrow.right.circle.fill")
+                        folderHeader(
+                            icon: "clock.arrow.circlepath",
+                            title: "Últimos Enviados",
+                            subtitle: "\(lr.uploadedCountThisSession) arquivo(s) nesta sessão"
+                        )
                     }
-                } else {
-                    Label("cRAW (.CR3) configurado para ir direto ao Lightroom", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.cyan)
                 }
-            } header: {
-                Text("Preferências do Catálogo")
-            } footer: {
-                Text("Deixe o Álbum em branco para enviar para 'Todas as Fotos' sem criar álbum. Política de rede (Wi-Fi/5G) segue a aba Drive.")
-            }
 
-            Section {
-                DisclosureGroup("Avançado: credencial Adobe personalizada") {
+                DisclosureGroup {
+                    Toggle("Enviar também JPEG/HEIF além do RAW", isOn: $settings.lightroomSyncAllFormats)
+
+                    if settings.rawDestination != .adobeLightroom {
+                        Button {
+                            settings.rawDestination = .adobeLightroom
+                        } label: {
+                            Label("Definir Lightroom como destino dos cRAW (.CR3)", systemImage: "arrow.right.circle.fill")
+                        }
+                    } else {
+                        Label("cRAW (.CR3) configurado para ir direto ao Lightroom", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.cyan)
+                    }
+
+                    if lr.isSignedIn {
+                        Button(role: .destructive) {
+                            lr.signOut()
+                        } label: {
+                            Label("Desconectar Conta Adobe", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                    }
+                } label: {
+                    folderHeader(
+                        icon: "slider.horizontal.3",
+                        title: "Preferências do Catálogo",
+                        subtitle: settings.rawDestination == .adobeLightroom ? "Destino principal dos cRAW • \(albumDisplay)" : "Destino secundário • \(albumDisplay)"
+                    )
+                }
+
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("""
+                        1. Conecte sua conta Adobe Creative Cloud (com assinatura ativa do Lightroom).
+                        2. Escolha o destino dos RAWs: abra "Preferências do Catálogo" acima e toque em "Definir Lightroom como destino dos cRAW" (ou altere em Ajustes → Câmera → Onde Salvar).
+                        3. Álbuns por evento/ensaio: crie o álbum no app Adobe Lightroom (ex.: "casamento - oliver") e depois selecione ele em "Escolher Álbum do Lightroom" acima. A API da Adobe só permite selecionar álbuns já criados.
+                        4. Onde ver as fotos:
+                           • Lightroom Mobile / Web: em "Todas as fotos" ou no álbum escolhido.
+                           • Lightroom Classic (PC/Mac): em "Todas as fotografias sincronizadas" e em "Coleções → Do Lightroom".
+                        5. Rede (Wi-Fi / 5G): segue a política configurada na aba Drive (se estiver sem rede permitida, as fotos ficam na fila e sobem automaticamente depois).
+                        """)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(3)
+                    }
+                    .padding(.vertical, 4)
+                } label: {
+                    folderHeader(
+                        icon: "questionmark.circle.fill",
+                        title: "FAQ — Como usar o Adobe Lightroom",
+                        subtitle: "Álbuns, Lightroom Classic e dicas"
+                    )
+                }
+
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(OAuthConfig.hasBuiltInAdobeClientID
                              ? "Usando credencial oficial do CanonDrop (oculta por segurança). Deixe em branco para manter o padrão oficial."
@@ -736,59 +781,15 @@ struct SettingsView: View {
                             }
                             .font(.caption.weight(.semibold))
                         }
-
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Redirect URI (Adobe Console)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                Text("https://garfnadeck.github.io/canondrop/lightroom-callback.html")
-                                    .font(.caption2.monospaced().weight(.semibold))
-                            }
-                            Spacer()
-                            Button {
-                                UIPasteboard.general.string = "https://garfnadeck.github.io/canondrop/lightroom-callback.html"
-                                showCopied("Redirect URI")
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderless)
-                        }
                     }
                     .padding(.vertical, 4)
+                } label: {
+                    folderHeader(
+                        icon: "key.fill",
+                        title: "Avançado (Opcional)",
+                        subtitle: "Credencial Adobe personalizada"
+                    )
                 }
-            } header: {
-                Text("Avançado (Opcional)")
-            }
-
-            Section {
-                DisclosureGroup("Como obter o Adobe Client ID (Lightroom API)") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("""
-                        1. Acesse developer.adobe.com/console e faça login com sua conta Adobe Creative Cloud.
-                        2. Crie um novo projeto → "+ Add API" → escolha "Lightroom Services" (ou solicite acesso Lightroom API se necessário).
-                        3. Em OAuth, configure o Redirect URI:
-                           • Default Redirect URI: https://garfnadeck.github.io/canondrop/lightroom-callback.html
-                           • Redirect URI Pattern: https://garfnadeck\\.github\\.io/canondrop/lightroom-callback\\.html
-                        4. Copie o Client ID (API Key) gerado e cole no campo acima.
-                        5. Toque em "Conectar Conta Adobe Lightroom" e autorize.
-                        """)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(3)
-
-                        if let adobeURL = URL(string: "https://developer.adobe.com/console") {
-                            Button("Abrir Adobe Developer Console") {
-                                openURL(adobeURL)
-                            }
-                            .buttonStyle(.bordered)
-                            .font(.caption.weight(.semibold))
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-            } header: {
-                Text("FAQ — Autorizar API do Lightroom")
             }
         }
         .scrollContentBackground(.hidden)
