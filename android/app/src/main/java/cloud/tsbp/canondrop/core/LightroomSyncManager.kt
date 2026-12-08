@@ -39,7 +39,10 @@ data class LightroomQueueEntry(
     val byteCount: Long,
     val status: String = "pending", // pending, uploading, failed, completed
     val lastError: String? = null,
-    val retryCount: Int = 0
+    val retryCount: Int = 0,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val altitude: Double? = null
 )
 
 data class LightroomCompletedRecord(
@@ -495,7 +498,7 @@ class LightroomSyncManager(
                 _state.update { it.copy(activeFilename = next.originalFilename, activeProgress = 0.05f) }
 
                 val result = runCatching {
-                    uploadFileToLightroom(localFile, next.originalFilename, next.byteCount) { p ->
+                    uploadFileToLightroom(localFile, next.originalFilename, next.byteCount, next.latitude, next.longitude, next.altitude) { p ->
                         _state.update { it.copy(activeProgress = p) }
                     }
                 }
@@ -540,6 +543,9 @@ class LightroomSyncManager(
         file: File,
         filename: String,
         byteCount: Long,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        altitude: Double? = null,
         onProgress: (Float) -> Unit
     ) {
         val token = validAccessToken()
@@ -560,6 +566,14 @@ class LightroomSyncManager(
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())
 
+        val locationObj = if (latitude != null && longitude != null) {
+            JSONObject().apply {
+                put("latitude", latitude)
+                put("longitude", longitude)
+                if (altitude != null && altitude.isFinite()) put("altitude", altitude)
+            }
+        } else null
+
         // Step 1: Create Asset metadata placeholder
         val importSource = JSONObject().apply {
             put("fileName", filename)
@@ -569,23 +583,39 @@ class LightroomSyncManager(
                 put("importedBy", accId)
             }
         }
-        val metaPayload = JSONObject().apply {
-            put("subtype", subtype)
-            put("payload", JSONObject().apply {
-                put("captureDate", "0000-00-00T00:00:00")
-                put("userCreated", isoNow)
-                put("userUpdated", isoNow)
-                put("importSource", importSource)
-            })
+        fun buildMetaPayload(includeLoc: Boolean): String {
+            return JSONObject().apply {
+                put("subtype", subtype)
+                put("payload", JSONObject().apply {
+                    put("captureDate", "0000-00-00T00:00:00")
+                    put("userCreated", isoNow)
+                    put("userUpdated", isoNow)
+                    put("importSource", importSource)
+                    if (includeLoc && locationObj != null) {
+                        put("location", locationObj)
+                    }
+                })
+            }.toString()
         }
 
-        val (createCode, createBody) = httpJsonRequest(
+        var (createCode, createBody) = httpJsonRequest(
             "PUT",
             "https://lr.adobe.io/v2/catalogs/$cid/assets/$assetId",
             token,
             apiKey,
-            metaPayload.toString()
+            buildMetaPayload(locationObj != null)
         )
+        if (createCode == 400 && locationObj != null) {
+            val retry = httpJsonRequest(
+                "PUT",
+                "https://lr.adobe.io/v2/catalogs/$cid/assets/$assetId",
+                token,
+                apiKey,
+                buildMetaPayload(false)
+            )
+            createCode = retry.first
+            createBody = retry.second
+        }
         if (createCode !in 200..299) {
             throw IllegalStateException("Criar asset HTTP $createCode: ${createBody.take(140)}")
         }

@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.8",
+          "buildVersion": "14",
+          "date": "2026-12-07T21:22:00-03:00",
+          "localizedDescription": "• GPS automático (Geotagging) enviado junto com o upload para o Adobe Lightroom Cloud (payload.location para cRAW .CR3 + injeção EXIF GPS sem perda para JPEG/HEIF)\n• Coordenadas preservadas na fila offline do Lightroom mesmo se o upload ocorrer depois",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.8/CanonDrop-v1.2.8-iOS.ipa",
+          "size": 2421765,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.7",
           "buildVersion": "13",
           "date": "2026-12-07T21:13:00-03:00",

@@ -1,4 +1,5 @@
 import AuthenticationServices
+import CoreLocation
 import CryptoKit
 import Foundation
 import Observation
@@ -12,6 +13,9 @@ struct LightroomQueueEntry: Codable, Identifiable {
     var status: String // pending, uploading, failed, completed
     var lastError: String?
     var retryCount: Int
+    var latitude: Double?
+    var longitude: Double?
+    var altitude: Double?
 }
 
 struct LightroomCompletedRecord: Codable, Identifiable {
@@ -350,7 +354,7 @@ final class LightroomSyncManager: NSObject {
     // MARK: - Queue & Upload Pipeline
 
     @discardableResult
-    func enqueueFile(from sourceURL: URL, originalFilename: String, byteCount: UInt64) -> URL? {
+    func enqueueFile(from sourceURL: URL, originalFilename: String, byteCount: UInt64, location: CLLocation? = nil) -> URL? {
         let localName = "\(UUID().uuidString)_\(originalFilename)"
         let dstURL = queueDirectory.appendingPathComponent(localName)
         do {
@@ -363,11 +367,15 @@ final class LightroomSyncManager: NSObject {
                 byteCount: byteCount,
                 status: "pending",
                 lastError: nil,
-                retryCount: 0
+                retryCount: 0,
+                latitude: location?.coordinate.latitude,
+                longitude: location?.coordinate.longitude,
+                altitude: location?.altitude
             )
             entries.append(entry)
             saveManifest()
-            onLog?("Lightroom: \(originalFilename) adicionado à fila")
+            let gpsTag = location != nil ? " (com GPS)" : ""
+            onLog?("Lightroom: \(originalFilename)\(gpsTag) adicionado à fila")
             processQueueIfPossible()
             return dstURL
         } catch {
@@ -449,7 +457,13 @@ final class LightroomSyncManager: NSObject {
             }
 
             do {
-                try await uploadAssetToLightroom(fileURL: fileURL, originalFilename: entry.originalFilename)
+                try await uploadAssetToLightroom(
+                    fileURL: fileURL,
+                    originalFilename: entry.originalFilename,
+                    latitude: entry.latitude,
+                    longitude: entry.longitude,
+                    altitude: entry.altitude
+                )
                 try? FileManager.default.removeItem(at: fileURL)
                 entries.removeAll { $0.id == entry.id }
                 uploadedCountThisSession += 1
@@ -482,7 +496,13 @@ final class LightroomSyncManager: NSObject {
         }
     }
 
-    private func uploadAssetToLightroom(fileURL: URL, originalFilename: String) async throws {
+    private func uploadAssetToLightroom(
+        fileURL: URL,
+        originalFilename: String,
+        latitude: Double?,
+        longitude: Double?,
+        altitude: Double?
+    ) async throws {
         let token = try await validAccessToken()
         let apiKey = settings.effectiveAdobeClientID
         if catalogId == nil || accountId == nil {
@@ -498,13 +518,8 @@ final class LightroomSyncManager: NSObject {
         let nowIso = ISO8601DateFormatter().string(from: Date())
         let captureDate = String(nowIso.prefix(19))
 
-        // Step 1: Create Asset metadata record
+        // Step 1: Create Asset metadata record (include GPS location when available, with automatic fallback)
         let metaURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(cid)/assets/\(assetId)")!
-        var metaReq = URLRequest(url: metaURL)
-        metaReq.httpMethod = "PUT"
-        metaReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        metaReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
-        metaReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var importSource: [String: Any] = [
             "fileName": originalFilename,
             "importedOnDevice": "CanonDrop iOS",
@@ -513,21 +528,52 @@ final class LightroomSyncManager: NSObject {
         if let accId = accountId, !accId.isEmpty {
             importSource["importedBy"] = accId
         }
-        let metaBody: [String: Any] = [
-            "subtype": isVideo ? "video" : "image",
-            "payload": [
+
+        var locationDict: [String: Any]?
+        if let lat = latitude, let lon = longitude {
+            var loc: [String: Any] = [
+                "latitude": lat,
+                "longitude": lon
+            ]
+            if let alt = altitude, alt.isFinite {
+                loc["altitude"] = alt
+            }
+            locationDict = loc
+        }
+
+        func sendCreateAsset(includeLocation: Bool) async throws -> (Int, Data) {
+            var payload: [String: Any] = [
                 "captureDate": captureDate,
                 "userCreated": nowIso,
                 "userUpdated": nowIso,
                 "importSource": importSource
             ]
-        ]
-        metaReq.httpBody = try JSONSerialization.data(withJSONObject: metaBody)
-        let (metaRespData, metaResp) = try await URLSession.shared.data(for: metaReq)
-        guard let mCode = (metaResp as? HTTPURLResponse)?.statusCode, (200...299).contains(mCode) else {
+            if includeLocation, let locationDict {
+                payload["location"] = locationDict
+            }
+            var metaReq = URLRequest(url: metaURL)
+            metaReq.httpMethod = "PUT"
+            metaReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            metaReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+            metaReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            metaReq.httpBody = try JSONSerialization.data(withJSONObject: [
+                "subtype": isVideo ? "video" : "image",
+                "payload": payload
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: metaReq)
+            return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
+        }
+
+        var (mCode, metaRespData) = try await sendCreateAsset(includeLocation: locationDict != nil)
+        if mCode == 400 && locationDict != nil {
+            let errPreview = String(data: metaRespData, encoding: .utf8)?.prefix(120) ?? ""
+            onLog?("Lightroom: retry criar asset sem location no PUT (\(errPreview))")
+            (mCode, metaRespData) = try await sendCreateAsset(includeLocation: false)
+        }
+        guard (200...299).contains(mCode) else {
             let body = String(data: metaRespData, encoding: .utf8) ?? ""
-            throw NSError(domain: "Lightroom", code: (metaResp as? HTTPURLResponse)?.statusCode ?? 0, userInfo: [
-                NSLocalizedDescriptionKey: "Criar asset HTTP \((metaResp as? HTTPURLResponse)?.statusCode ?? 0): \(body.prefix(140))"
+            throw NSError(domain: "Lightroom", code: mCode, userInfo: [
+                NSLocalizedDescriptionKey: "Criar asset HTTP \(mCode): \(body.prefix(140))"
             ])
         }
         activeUploadProgress = 0.25
@@ -548,7 +594,31 @@ final class LightroomSyncManager: NSObject {
                 NSLocalizedDescriptionKey: "Upload master HTTP \((upResp as? HTTPURLResponse)?.statusCode ?? 0): \(body.prefix(140))"
             ])
         }
-        activeUploadProgress = 0.88
+        activeUploadProgress = 0.85
+
+        // Step 2.5: Ensure GPS location is applied on Lightroom asset metadata after master ingestion
+        if let locationDict {
+            var locReq = URLRequest(url: metaURL)
+            locReq.httpMethod = "POST"
+            locReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            locReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+            locReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            locReq.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "payload": [
+                    "location": locationDict
+                ]
+            ])
+            if let (locData, locResp) = try? await URLSession.shared.data(for: locReq),
+               let lCode = (locResp as? HTTPURLResponse)?.statusCode {
+                if (200...299).contains(lCode) {
+                    onLog?("Lightroom: GPS gravado em \(originalFilename)")
+                } else {
+                    let body = String(data: locData, encoding: .utf8) ?? ""
+                    onLog?("Lightroom aviso GPS POST HTTP \(lCode): \(body.prefix(120))")
+                }
+            }
+        }
+        activeUploadProgress = 0.90
 
         // Step 3: Add asset to user's Lightroom album
         let targetAlbum = settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)

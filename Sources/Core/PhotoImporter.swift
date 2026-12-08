@@ -92,10 +92,26 @@ final class PhotoImporter {
         syncAllToLightroom: Bool,
         location: CLLocation?,
         enqueueToGoogleDrive: @MainActor (URL, String, UInt64) -> URL?,
-        enqueueToLightroom: @MainActor (URL, String, UInt64) -> URL?
+        enqueueToLightroom: @MainActor (URL, String, UInt64, CLLocation?) -> URL?
     ) async -> TransferredMediaItem {
         let format = MediaFormat.detect(from: filename)
         let thumbPath = generateThumbnail(for: tempURL, format: format)
+
+        // Losslessly embed EXIF GPS into JPEG/HEIF before saving or uploading to cloud
+        var workingURL = tempURL
+        var geotaggedCopyURL: URL?
+        if let location, (format == .jpeg || format == .heif) {
+            if let tagged = injectGPSMetadataLosslessly(into: tempURL, location: location) {
+                workingURL = tagged
+                geotaggedCopyURL = tagged
+            }
+        }
+        defer {
+            if let geotaggedCopyURL {
+                try? FileManager.default.removeItem(at: geotaggedCopyURL)
+            }
+        }
+        let effectiveByteCount: UInt64 = (try? FileManager.default.attributesOfItem(atPath: workingURL.path)[.size] as? UInt64) ?? byteCount
 
         var savedToPhotos = false
         var savedFileURL: URL?
@@ -108,7 +124,7 @@ final class PhotoImporter {
         if format == .raw && rawDestination != .followGeneral {
             switch rawDestination {
             case .googleDrive:
-                let queuedURL = await enqueueToGoogleDrive(tempURL, filename, byteCount)
+                let queuedURL = await enqueueToGoogleDrive(workingURL, filename, effectiveByteCount)
                 savedFileURL = queuedURL
                 queuedForDrive = (queuedURL != nil)
                 destinationLabels.append("Google Drive")
@@ -117,7 +133,7 @@ final class PhotoImporter {
                 }
 
             case .adobeLightroom:
-                let queuedURL = await enqueueToLightroom(tempURL, filename, byteCount)
+                let queuedURL = await enqueueToLightroom(workingURL, filename, effectiveByteCount, location)
                 savedFileURL = queuedURL
                 queuedForLR = (queuedURL != nil)
                 destinationLabels.append("Adobe Lightroom")
@@ -191,7 +207,7 @@ final class PhotoImporter {
             }
 
             if syncAllToGoogleDrive {
-                let queuedURL = await enqueueToGoogleDrive(tempURL, filename, byteCount)
+                let queuedURL = await enqueueToGoogleDrive(workingURL, filename, effectiveByteCount)
                 if queuedURL != nil {
                     queuedForDrive = true
                     destinationLabels.append("Google Drive")
@@ -199,7 +215,7 @@ final class PhotoImporter {
             }
 
             if syncAllToLightroom {
-                let queuedURL = await enqueueToLightroom(tempURL, filename, byteCount)
+                let queuedURL = await enqueueToLightroom(workingURL, filename, effectiveByteCount, location)
                 if queuedURL != nil {
                     queuedForLR = true
                     destinationLabels.append("Adobe Lightroom")
@@ -395,6 +411,57 @@ final class PhotoImporter {
 
         try FileManager.default.copyItem(at: tempURL, to: targetURL)
         return targetURL
+    }
+
+    // MARK: - Lossless EXIF GPS Metadata Injection (JPEG / HEIF)
+
+    private func injectGPSMetadataLosslessly(into sourceURL: URL, location: CLLocation) -> URL? {
+        guard let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+              let uti = CGImageSourceGetType(source) else { return nil }
+
+        let dstURL = sourceURL.deletingLastPathComponent()
+            .appendingPathComponent("gps_\(UUID().uuidString).\(sourceURL.pathExtension)")
+
+        guard let dest = CGImageDestinationCreateWithURL(dstURL as CFURL, uti, 1, nil) else {
+            return nil
+        }
+
+        let coord = location.coordinate
+        let utcDateFmt = DateFormatter()
+        utcDateFmt.timeZone = TimeZone(secondsFromGMT: 0)
+        utcDateFmt.locale = Locale(identifier: "en_US_POSIX")
+        utcDateFmt.dateFormat = "yyyy:MM:dd"
+
+        let utcTimeFmt = DateFormatter()
+        utcTimeFmt.timeZone = TimeZone(secondsFromGMT: 0)
+        utcTimeFmt.locale = Locale(identifier: "en_US_POSIX")
+        utcTimeFmt.dateFormat = "HH:mm:ss.SS"
+
+        var gpsDict: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: abs(coord.latitude),
+            kCGImagePropertyGPSLatitudeRef: coord.latitude >= 0 ? "N" : "S",
+            kCGImagePropertyGPSLongitude: abs(coord.longitude),
+            kCGImagePropertyGPSLongitudeRef: coord.longitude >= 0 ? "E" : "W",
+            kCGImagePropertyGPSDateStamp: utcDateFmt.string(from: location.timestamp),
+            kCGImagePropertyGPSTimeStamp: utcTimeFmt.string(from: location.timestamp)
+        ]
+        if location.verticalAccuracy >= 0 {
+            gpsDict[kCGImagePropertyGPSAltitude] = abs(location.altitude)
+            gpsDict[kCGImagePropertyGPSAltitudeRef] = location.altitude >= 0 ? 0 : 1
+        }
+
+        let options: [CFString: Any] = [
+            kCGImageDestinationMergeMetadata: true,
+            kCGImagePropertyGPSDictionary: gpsDict
+        ]
+
+        var copyErr: Unmanaged<CFError>?
+        let ok = CGImageDestinationCopyImageSource(dest, source, options as CFDictionary, &copyErr)
+        guard ok else {
+            try? FileManager.default.removeItem(at: dstURL)
+            return nil
+        }
+        return dstURL
     }
 
     // MARK: - Thumbnails

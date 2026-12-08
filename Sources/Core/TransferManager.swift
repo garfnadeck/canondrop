@@ -332,8 +332,8 @@ final class TransferManager {
             enqueueToGoogleDrive: { [weak driveSync] url, filename, byteCount in
                 driveSync?.enqueueFile(from: url, originalFilename: filename, byteCount: byteCount)
             },
-            enqueueToLightroom: { [weak lightroomSync] url, filename, byteCount in
-                lightroomSync?.enqueueFile(from: url, originalFilename: filename, byteCount: byteCount)
+            enqueueToLightroom: { [weak lightroomSync] url, filename, byteCount, location in
+                lightroomSync?.enqueueFile(from: url, originalFilename: filename, byteCount: byteCount, location: location)
             }
         )
 
