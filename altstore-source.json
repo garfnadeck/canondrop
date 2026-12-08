@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.10",
+          "buildVersion": "16",
+          "date": "2026-12-07T22:32:00-03:00",
+          "localizedDescription": "• GPS embutido diretamente dentro dos arquivos Canon cRAW (.CR3) via XMP in-place (sem alterar offsets) + EXIF sem perda em JPEG/HEIF — agora o Adobe Lightroom Cloud e Classic exibem o GPS automaticamente!\n• Fallback automático entre HTTPS:443 e HTTP:8080 ao conectar no CCAPI (funciona direto ao alternar entre modo autenticado e anônimo)\n• Android: corrigido seletor de álbum do Lightroom no Tablet, download CCAPI em streaming com velocidade ao vivo (sem travar em 0,0 MB/s) e Geotagging GPS nativo",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.10/CanonDrop-v1.2.10-iOS.ipa",
+          "size": 2435495,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.9",
           "buildVersion": "15",
           "date": "2026-12-07T22:00:00-03:00",

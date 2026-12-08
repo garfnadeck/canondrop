@@ -20,9 +20,14 @@ import cloud.tsbp.canondrop.ui.theme.CanonDropTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val notifPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    private val permissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val repo = (application as CanonDropApp).repository
+        if (repo.settings.current.geotagPhotos) {
+            repo.locationTracker.startIfPermitted()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,10 +35,24 @@ class MainActivity : ComponentActivity() {
 
         val repo = (application as CanonDropApp).repository
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val neededPermissions = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
             }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        }
+        if (neededPermissions.isNotEmpty()) {
+            permissionsLauncher.launch(neededPermissions.toTypedArray())
+        }
+        if (repo.settings.current.geotagPhotos) {
+            repo.locationTracker.startIfPermitted()
         }
 
         handleOAuthIntent(intent)
@@ -65,6 +84,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val repo = (application as CanonDropApp).repository
         repo.networkMonitor.refresh()
+        if (repo.settings.current.geotagPhotos) {
+            repo.locationTracker.startIfPermitted()
+        }
         if (!handledRedirectOnThisResume) {
             repo.driveSync.onAppResumedWithoutRedirect()
             repo.lightroomSync.onAppResumedWithoutRedirect()

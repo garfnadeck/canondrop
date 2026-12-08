@@ -43,6 +43,7 @@ class TransferRepository(private val appContext: Context) {
 
     val settings = AppSettings(appContext)
     val networkMonitor = NetworkMonitor(appContext)
+    val locationTracker = LocationTracker(appContext, onLog = ::appendLog)
     val mediaImporter = MediaImporter(appContext)
     val driveSync = GoogleDriveSyncManager(
         context = appContext,
@@ -196,14 +197,24 @@ class TransferRepository(private val appContext: Context) {
             return
         }
 
+        val location = if (currentSettings.geotagPhotos) locationTracker.latestLocation() else null
         val item = mediaImporter.importFile(
             completed = completed,
             settings = currentSettings,
+            location = location,
+            onLog = ::appendLog,
             enqueueToDrive = { file, name, bytes ->
                 driveSync.enqueueFile(file, name, bytes)
             },
-            enqueueToLightroom = { file, name, bytes ->
-                lightroomSync.enqueueFile(file, name, bytes)
+            enqueueToLightroom = { file, name, bytes, loc ->
+                lightroomSync.enqueueFile(
+                    sourceFile = file,
+                    originalFilename = name,
+                    byteCount = bytes,
+                    latitude = loc?.latitude,
+                    longitude = loc?.longitude,
+                    altitude = loc?.takeIf { it.hasAltitude() }?.altitude
+                )
             }
         )
 

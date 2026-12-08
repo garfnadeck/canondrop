@@ -394,7 +394,14 @@ class LightroomSyncManager(
 
     // MARK: - Persistent Queue & Upload
 
-    fun enqueueFile(sourceFile: File, originalFilename: String, byteCount: Long): File? {
+    fun enqueueFile(
+        sourceFile: File,
+        originalFilename: String,
+        byteCount: Long,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        altitude: Double? = null
+    ): File? {
         return runCatching {
             queueDir.mkdirs()
             val localName = "${UUID.randomUUID()}_$originalFilename"
@@ -404,14 +411,18 @@ class LightroomSyncManager(
             val entry = LightroomQueueEntry(
                 localFilename = localName,
                 originalFilename = originalFilename,
-                byteCount = byteCount
+                byteCount = byteCount,
+                latitude = latitude,
+                longitude = longitude,
+                altitude = altitude
             )
             synchronized(this) {
                 val updated = _state.value.entries + entry
                 saveManifest(updated)
                 _state.update { it.copy(entries = updated, pendingCount = updated.count { e -> e.status != "completed" }) }
             }
-            onLog("Lightroom: $originalFilename adicionado à fila")
+            val gpsTag = if (latitude != null && longitude != null) " (com GPS)" else ""
+            onLog("Lightroom: $originalFilename adicionado à fila$gpsTag")
             processQueueIfPossible()
             dst
         }.onFailure { err ->
@@ -656,6 +667,25 @@ class LightroomSyncManager(
         } finally {
             masterConn.disconnect()
         }
+        onProgress(0.92f)
+
+        // Step 2.5: Also send GPS location metadata POST as fallback alongside embedded EXIF/XMP GPS
+        if (locationObj != null) {
+            runCatching {
+                val locBody = JSONObject().apply {
+                    put("payload", JSONObject().apply {
+                        put("location", locationObj)
+                    })
+                }.toString()
+                httpJsonRequest(
+                    "POST",
+                    "https://lr.adobe.io/v2/catalogs/$cid/assets/$assetId",
+                    token,
+                    apiKey,
+                    locBody
+                )
+            }
+        }
         onProgress(0.95f)
 
         // Step 3: Optionally place into Lightroom Album
@@ -856,7 +886,10 @@ class LightroomSyncManager(
                             byteCount = o.optLong("byteCount", 0L),
                             status = if (shouldAutoRetry) "pending" else rawStatus,
                             lastError = if (shouldAutoRetry) null else rawError,
-                            retryCount = if (shouldAutoRetry) 0 else o.optInt("retryCount", 0)
+                            retryCount = if (shouldAutoRetry) 0 else o.optInt("retryCount", 0),
+                            latitude = if (o.has("latitude") && !o.isNull("latitude")) o.optDouble("latitude") else null,
+                            longitude = if (o.has("longitude") && !o.isNull("longitude")) o.optDouble("longitude") else null,
+                            altitude = if (o.has("altitude") && !o.isNull("altitude")) o.optDouble("altitude") else null
                         )
                     )
                 }
@@ -876,6 +909,9 @@ class LightroomSyncManager(
                     put("status", e.status)
                     if (e.lastError != null) put("lastError", e.lastError)
                     put("retryCount", e.retryCount)
+                    if (e.latitude != null) put("latitude", e.latitude)
+                    if (e.longitude != null) put("longitude", e.longitude)
+                    if (e.altitude != null) put("altitude", e.altitude)
                 })
             }
             manifestFile.writeText(arr.toString())

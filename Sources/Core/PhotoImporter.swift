@@ -97,13 +97,17 @@ final class PhotoImporter {
         let format = MediaFormat.detect(from: filename)
         let thumbPath = generateThumbnail(for: tempURL, format: format)
 
-        // Losslessly embed EXIF GPS into JPEG/HEIF before saving or uploading to cloud
+        // Losslessly embed GPS into JPEG/HEIF (EXIF) or Canon .CR3 (in-place ISOBMFF XMP UUID box) BEFORE saving or cloud upload
         var workingURL = tempURL
         var geotaggedCopyURL: URL?
-        if let location, (format == .jpeg || format == .heif) {
-            if let tagged = injectGPSMetadataLosslessly(into: tempURL, location: location) {
-                workingURL = tagged
-                geotaggedCopyURL = tagged
+        if let location {
+            if format == .jpeg || format == .heif {
+                if let tagged = injectGPSMetadataLosslessly(into: tempURL, location: location) {
+                    workingURL = tagged
+                    geotaggedCopyURL = tagged
+                }
+            } else if format == .raw && filename.lowercased().hasSuffix(".cr3") {
+                _ = injectCR3XmpGPS(into: tempURL, location: location)
             }
         }
         defer {
@@ -462,6 +466,230 @@ final class PhotoImporter {
             return nil
         }
         return dstURL
+    }
+
+    // MARK: - In-Place Zero-Offset-Shift XMP GPS Injection for Canon .CR3 (ISOBMFF)
+
+    private func injectCR3XmpGPS(into fileURL: URL, location: CLLocation) -> Bool {
+        let xmpUUID = Data([
+            0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8,
+            0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC
+        ])
+
+        guard let fh = try? FileHandle(forUpdating: fileURL) else { return false }
+        defer { try? fh.close() }
+
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+              let fileSizeNum = attrs[.size] as? NSNumber else { return false }
+        let fileSize = fileSizeNum.uint64Value
+        guard fileSize >= 32 else { return false }
+
+        func readBytes(at pos: UInt64, count: Int) -> Data? {
+            guard pos + UInt64(count) <= fileSize else { return nil }
+            do {
+                try fh.seek(toOffset: pos)
+                let d = try fh.read(upToCount: count) ?? Data()
+                return d.count == count ? d : nil
+            } catch {
+                return nil
+            }
+        }
+
+        func uint32BE(_ data: Data, _ offset: Int) -> UInt32 {
+            var v: UInt32 = 0
+            for i in 0..<4 { v = (v << 8) | UInt32(data[data.startIndex + offset + i]) }
+            return v
+        }
+
+        func uint64BE(_ data: Data, _ offset: Int) -> UInt64 {
+            var v: UInt64 = 0
+            for i in 0..<8 { v = (v << 8) | UInt64(data[data.startIndex + offset + i]) }
+            return v
+        }
+
+        guard let sig = readBytes(at: 0, count: 12),
+              String(data: sig.subdata(in: 4..<8), encoding: .ascii) == "ftyp",
+              let brand = String(data: sig.subdata(in: 8..<12), encoding: .ascii),
+              brand.hasPrefix("crx") else {
+            return false
+        }
+
+        var offset: UInt64 = 0
+        let maxHeaderScan = min(fileSize, 16 * 1024 * 1024)
+        var freeBoxOffset: UInt64?
+        var freeBoxSize: UInt64 = 0
+
+        while offset + 8 <= maxHeaderScan {
+            guard let hdr = readBytes(at: offset, count: 8),
+                  let type = String(data: hdr.subdata(in: 4..<8), encoding: .ascii) else { break }
+            let size32 = UInt64(uint32BE(hdr, 0))
+            let headerSize: UInt64
+            let boxSize: UInt64
+            if size32 == 0 {
+                break
+            } else if size32 == 1 {
+                guard let ext = readBytes(at: offset + 8, count: 8) else { break }
+                boxSize = uint64BE(ext, 0)
+                headerSize = 16
+            } else {
+                boxSize = size32
+                headerSize = 8
+            }
+
+            guard boxSize >= headerSize, offset + boxSize <= fileSize else { break }
+            if type == "mdat" { break }
+
+            if type == "uuid", boxSize >= headerSize + 16,
+               let uuid = readBytes(at: offset + headerSize, count: 16),
+               uuid == xmpUUID {
+                let payloadOffset = offset + headerSize + 16
+                let payloadLen = Int(boxSize - headerSize - 16)
+                guard payloadLen >= 64 && payloadLen <= 2 * 1024 * 1024,
+                      let existingData = readBytes(at: payloadOffset, count: payloadLen),
+                      let patched = patchExistingCR3XmpPacket(existingData, location: location),
+                      patched.count == payloadLen else {
+                    return false
+                }
+                do {
+                    try fh.seek(toOffset: payloadOffset)
+                    try fh.write(contentsOf: patched)
+                    return true
+                } catch {
+                    return false
+                }
+            } else if type == "free", freeBoxOffset == nil, boxSize >= 1024 {
+                freeBoxOffset = offset
+                freeBoxSize = boxSize
+            }
+
+            offset += boxSize
+        }
+
+        // Case 2: Carve XMP UUID box in-place from a top-level `free` box before `mdat` (zero shifted offsets)
+        if let freeOff = freeBoxOffset, freeBoxSize <= UInt64(UInt32.max) {
+            let xmpData = Data(buildStandaloneCR3XmpPacket(location: location).utf8)
+            let xmpBoxSize = UInt64(24 + xmpData.count)
+            if freeBoxSize == xmpBoxSize || freeBoxSize >= xmpBoxSize + 8 {
+                var boxHeader = Data()
+                var sz = UInt32(xmpBoxSize).bigEndian
+                boxHeader.append(Data(bytes: &sz, count: 4))
+                boxHeader.append(Data("uuid".utf8))
+                boxHeader.append(xmpUUID)
+
+                do {
+                    try fh.seek(toOffset: freeOff)
+                    try fh.write(contentsOf: boxHeader)
+                    try fh.write(contentsOf: xmpData)
+
+                    let remaining = freeBoxSize - xmpBoxSize
+                    if remaining >= 8 {
+                        var freeHdr = Data()
+                        var remSz = UInt32(remaining).bigEndian
+                        freeHdr.append(Data(bytes: &remSz, count: 4))
+                        freeHdr.append(Data("free".utf8))
+                        try fh.write(contentsOf: freeHdr)
+                        var left = Int(remaining - 8)
+                        let zeros = Data(count: min(4096, left))
+                        while left > 0 {
+                            let chunk = min(zeros.count, left)
+                            try fh.write(contentsOf: chunk == zeros.count ? zeros : zeros.prefix(chunk))
+                            left -= chunk
+                        }
+                    }
+                    return true
+                } catch {
+                    return false
+                }
+            }
+        }
+        return false
+    }
+
+    private func formatXmpCoord(_ value: Double, pos: String, neg: String) -> String {
+        let hemi = value >= 0 ? pos : neg
+        let absVal = abs(value)
+        let deg = Int(floor(absVal))
+        let minVal = (absVal - Double(deg)) * 60.0
+        return String(format: "%d,%.6f%@", locale: Locale(identifier: "en_US_POSIX"), deg, minVal, hemi)
+    }
+
+    private func buildCR3GpsElementsXml(location: CLLocation) -> String {
+        let latStr = formatXmpCoord(location.coordinate.latitude, pos: "N", neg: "S")
+        let lonStr = formatXmpCoord(location.coordinate.longitude, pos: "E", neg: "W")
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let ts = iso.string(from: location.timestamp)
+
+        var xml = "\n   <exif:GPSVersionID>2.3.0.0</exif:GPSVersionID>"
+        xml += "\n   <exif:GPSLatitude>\(latStr)</exif:GPSLatitude>"
+        xml += "\n   <exif:GPSLongitude>\(lonStr)</exif:GPSLongitude>"
+        xml += "\n   <exif:GPSTimeStamp>\(ts)</exif:GPSTimeStamp>"
+        if location.verticalAccuracy >= 0 && location.altitude.isFinite {
+            let altRef = location.altitude >= 0 ? 0 : 1
+            let altNum = Int64((abs(location.altitude) * 100.0).rounded())
+            xml += "\n   <exif:GPSAltitudeRef>\(altRef)</exif:GPSAltitudeRef>"
+            xml += "\n   <exif:GPSAltitude>\(altNum)/100</exif:GPSAltitude>"
+        }
+        return xml
+    }
+
+    private func buildStandaloneCR3XmpPacket(location: CLLocation) -> String {
+        let gpsXml = buildCR3GpsElementsXml(location: location)
+        return """
+        <?xpacket begin="\u{FEFF}" id="W5M0MpCehiHzreSzNTczkc9d"?>
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+         <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <rdf:Description rdf:about=""
+            xmlns:exif="http://ns.adobe.com/exif/1.0/">\(gpsXml)
+          </rdf:Description>
+         </rdf:RDF>
+        </x:xmpmeta>
+        <?xpacket end="w"?>
+        """
+    }
+
+    private func patchExistingCR3XmpPacket(_ existingData: Data, location: CLLocation) -> Data? {
+        guard let raw = String(data: existingData, encoding: .utf8) else { return nil }
+        if raw.range(of: "GPSLatitude", options: .caseInsensitive) != nil { return nil }
+
+        guard let endPacketRange = raw.range(of: "<?xpacket end=", options: .backwards),
+              let closeMetaRange = raw.range(of: "</x:xmpmeta>", options: .backwards),
+              closeMetaRange.upperBound <= endPacketRange.lowerBound else {
+            return nil
+        }
+
+        let trailer = String(raw[endPacketRange.lowerBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "\0"))
+        var prefix = String(raw[..<closeMetaRange.upperBound])
+        let gpsXml = buildCR3GpsElementsXml(location: location)
+
+        if let closeDescRange = prefix.range(of: "</rdf:Description>", options: .backwards) {
+            if !prefix.contains("xmlns:exif=") {
+                guard let descRange = prefix.range(of: "<rdf:Description") else { return nil }
+                prefix.insert(contentsOf: " xmlns:exif=\"http://ns.adobe.com/exif/1.0/\"", at: descRange.upperBound)
+            }
+            guard let updatedCloseRange = prefix.range(of: "</rdf:Description>", options: .backwards) else { return nil }
+            prefix.insert(contentsOf: gpsXml + "\n  ", at: updatedCloseRange.lowerBound)
+        } else {
+            guard let descStart = prefix.range(of: "<rdf:Description"),
+                  let selfClose = prefix.range(of: "/>", range: descStart.upperBound..<prefix.endIndex) else {
+                return nil
+            }
+            let nsInsert = prefix.contains("xmlns:exif=") ? "" : " xmlns:exif=\"http://ns.adobe.com/exif/1.0/\""
+            prefix.replaceSubrange(selfClose, with: "\(nsInsert)>\(gpsXml)\n  </rdf:Description>")
+        }
+
+        let headData = Data(prefix.utf8)
+        let tailData = Data(("\n" + trailer).utf8)
+        let padNeeded = existingData.count - headData.count - tailData.count
+        guard padNeeded >= 0 else { return nil }
+
+        var out = Data(capacity: existingData.count)
+        out.append(headData)
+        if padNeeded > 0 {
+            out.append(Data(repeating: 0x20, count: padNeeded))
+        }
+        out.append(tailData)
+        return out
     }
 
     // MARK: - Thumbnails

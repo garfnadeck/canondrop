@@ -1,5 +1,6 @@
 package cloud.tsbp.canondrop.ui
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
@@ -117,6 +119,7 @@ fun SettingsScreen(repository: TransferRepository) {
     val driveState by repository.driveSync.state.collectAsStateWithLifecycle()
     val lrState by repository.lightroomSync.state.collectAsStateWithLifecycle()
     val otaState by repository.otaUpdater.state.collectAsStateWithLifecycle()
+    val locState by repository.locationTracker.state.collectAsStateWithLifecycle()
     val palette = LocalStudioPalette.current
     val s = uiState.settings
     val context = LocalContext.current
@@ -139,6 +142,12 @@ fun SettingsScreen(repository: TransferRepository) {
     var showLrFaq by remember { mutableStateOf(false) }
 
     val sha1 = remember { repository.driveSync.getAppSigningSha1() }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        repository.locationTracker.startIfPermitted()
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -337,116 +346,7 @@ fun SettingsScreen(repository: TransferRepository) {
                                 }
                             }
                         }
-                        if (showLrAlbumPicker) {
-        val query = lrAlbumSearch.trim()
-        val filteredAlbums = if (query.isEmpty()) lrState.availableAlbums
-        else lrState.availableAlbums.filter { it.name.contains(query, ignoreCase = true) }
-
-        AlertDialog(
-            onDismissRequest = { showLrAlbumPicker = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Escolher Álbum Lightroom", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { repository.lightroomSync.fetchAlbums() }, enabled = !lrState.isLoadingAlbums) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar álbuns")
-                    }
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = lrAlbumSearch,
-                        onValueChange = { lrAlbumSearch = it },
-                        label = { Text("Filtrar (ex.: casamento)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(280.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(StudioCardElevated)
-                                .clickable {
-                                    lrAlbumText = ""
-                                    repository.settings.update { st -> st.copy(lightroomAlbumName = "", lightroomAlbumId = "") }
-                                    showLrAlbumPicker = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Todas as Fotos (sem álbum)", fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            if (s.lightroomAlbumName.isBlank()) {
-                                Icon(Icons.Default.CheckCircle, null, tint = StatusCyan, modifier = Modifier.size(18.dp))
-                            }
-                        }
-
-                        if (lrState.isLoadingAlbums && lrState.availableAlbums.isEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(12.dp)
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("Carregando álbuns da nuvem Adobe...", fontSize = 12.sp, color = palette.textSecondary)
-                            }
-                        } else if (lrState.albumsError != null) {
-                            Text(lrState.albumsError!!, fontSize = 12.sp, color = StatusOrange)
-                        } else if (filteredAlbums.isEmpty()) {
-                            Text(
-                                if (query.isEmpty()) "Nenhum álbum encontrado. Crie um álbum no Lightroom e toque em Atualizar."
-                                else "Nenhum álbum encontrado para \"$query\".",
-                                fontSize = 12.sp,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        } else {
-                            filteredAlbums.forEach { album ->
-                                val selected = s.lightroomAlbumId == album.id ||
-                                    (s.lightroomAlbumId.isBlank() && s.lightroomAlbumName.equals(album.name, ignoreCase = true))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) StatusCyan.copy(alpha = 0.16f) else StudioCardElevated)
-                                        .clickable {
-                                            lrAlbumText = album.name
-                                            repository.settings.update { st ->
-                                                st.copy(lightroomAlbumName = album.name, lightroomAlbumId = album.id)
-                                            }
-                                            showLrAlbumPicker = false
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.Folder, null, tint = if (selected) StatusCyan else palette.textSecondary, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(album.name, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                    if (selected) {
-                                        Icon(Icons.Default.CheckCircle, null, tint = StatusCyan, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLrAlbumPicker = false }) {
-                    Text("Fechar")
-                }
-            }
-        )
-    }
-
-    if (showLogs) {
+                        if (showLogs) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -545,6 +445,56 @@ fun SettingsScreen(repository: TransferRepository) {
                         ToggleRow("Aceitar Vídeos (.MP4, .MOV)", s.acceptVideo) { v ->
                             repository.settings.update { it.copy(acceptVideo = v) }
                         }
+                    }
+
+                    CollapsibleSection(
+                        title = "Geotagging (GPS nas Fotos e RAW)",
+                        subtitle = when {
+                            !s.geotagPhotos -> "Desativado"
+                            !locState.hasPermission -> "Permissão de localização pendente"
+                            locState.latitude != null && locState.longitude != null ->
+                                "GPS pronto (${"%.4f".format(locState.latitude)}, ${"%.4f".format(locState.longitude)})"
+                            else -> "Ativo • aguardando posição"
+                        },
+                        icon = Icons.Default.LocationOn
+                    ) {
+                        ToggleRow("Gravar GPS do tablet nas fotos (JPEG e cRAW .CR3)", s.geotagPhotos) { v ->
+                            repository.settings.update { it.copy(geotagPhotos = v) }
+                            if (v) {
+                                if (!repository.locationTracker.hasLocationPermission()) {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                } else {
+                                    repository.locationTracker.startIfPermitted()
+                                }
+                            } else {
+                                repository.locationTracker.stop()
+                            }
+                        }
+                        if (s.geotagPhotos && !locState.hasPermission) {
+                            OutlinedButton(
+                                onClick = {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Autorizar Localização (GPS)")
+                            }
+                        }
+                        Text(
+                            "Grava coordenadas GPS diretamente no EXIF (JPEG/HEIF) e no XMP embutido do cRAW (.CR3) antes de salvar na Galeria, Drive ou Lightroom.",
+                            fontSize = 11.sp,
+                            color = palette.textSecondary
+                        )
                     }
 
                     CollapsibleSection(
@@ -1238,6 +1188,115 @@ fun SettingsScreen(repository: TransferRepository) {
                 }
             }
         }
+    }
+
+    if (showLrAlbumPicker) {
+        val query = lrAlbumSearch.trim()
+        val filteredAlbums = if (query.isEmpty()) lrState.availableAlbums
+        else lrState.availableAlbums.filter { it.name.contains(query, ignoreCase = true) }
+
+        AlertDialog(
+            onDismissRequest = { showLrAlbumPicker = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Escolher Álbum Lightroom", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { repository.lightroomSync.fetchAlbums() }, enabled = !lrState.isLoadingAlbums) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar álbuns")
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = lrAlbumSearch,
+                        onValueChange = { lrAlbumSearch = it },
+                        label = { Text("Filtrar (ex.: casamento)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(280.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(StudioCardElevated)
+                                .clickable {
+                                    lrAlbumText = ""
+                                    repository.settings.update { st -> st.copy(lightroomAlbumName = "", lightroomAlbumId = "") }
+                                    showLrAlbumPicker = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Todas as Fotos (sem álbum)", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            if (s.lightroomAlbumName.isBlank()) {
+                                Icon(Icons.Default.CheckCircle, null, tint = StatusCyan, modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        if (lrState.isLoadingAlbums && lrState.availableAlbums.isEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("Carregando álbuns da nuvem Adobe...", fontSize = 12.sp, color = palette.textSecondary)
+                            }
+                        } else if (lrState.albumsError != null) {
+                            Text(lrState.albumsError!!, fontSize = 12.sp, color = StatusOrange)
+                        } else if (filteredAlbums.isEmpty()) {
+                            Text(
+                                if (query.isEmpty()) "Nenhum álbum encontrado. Crie um álbum no Lightroom e toque em Atualizar."
+                                else "Nenhum álbum encontrado para \"$query\".",
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        } else {
+                            filteredAlbums.forEach { album ->
+                                val selected = s.lightroomAlbumId == album.id ||
+                                    (s.lightroomAlbumId.isBlank() && s.lightroomAlbumName.equals(album.name, ignoreCase = true))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) StatusCyan.copy(alpha = 0.16f) else StudioCardElevated)
+                                        .clickable {
+                                            lrAlbumText = album.name
+                                            repository.settings.update { st ->
+                                                st.copy(lightroomAlbumName = album.name, lightroomAlbumId = album.id)
+                                            }
+                                            showLrAlbumPicker = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Folder, null, tint = if (selected) StatusCyan else palette.textSecondary, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(album.name, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    if (selected) {
+                                        Icon(Icons.Default.CheckCircle, null, tint = StatusCyan, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLrAlbumPicker = false }) {
+                    Text("Fechar")
+                }
+            }
+        )
     }
 }
 

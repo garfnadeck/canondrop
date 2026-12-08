@@ -75,7 +75,8 @@ data class SettingsState(
     val adobeClientSecret: String = "",
     val lightroomAlbumName: String = "",
     val lightroomAlbumId: String = "",
-    val lightroomSyncAllFormats: Boolean = false
+    val lightroomSyncAllFormats: Boolean = false,
+    val geotagPhotos: Boolean = true
 ) {
     val effectiveGoogleClientId: String
         get() = googleClientId.trim().ifBlank { OAuthConfig.builtInGoogleClientId }
@@ -157,7 +158,8 @@ class AppSettings(context: Context) {
             adobeClientSecret = prefs.getString("adobeClientSecret", "") ?: "",
             lightroomAlbumName = prefs.getString("lightroomAlbumName", "") ?: "",
             lightroomAlbumId = prefs.getString("lightroomAlbumId", "") ?: "",
-            lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false)
+            lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false),
+            geotagPhotos = prefs.getBoolean("geotagPhotos", true)
         )
     }
 
@@ -201,6 +203,7 @@ class AppSettings(context: Context) {
             putString("lightroomAlbumName", next.lightroomAlbumName)
             putString("lightroomAlbumId", next.lightroomAlbumId)
             putBoolean("lightroomSyncAllFormats", next.lightroomSyncAllFormats)
+            putBoolean("geotagPhotos", next.geotagPhotos)
             apply()
         }
     }

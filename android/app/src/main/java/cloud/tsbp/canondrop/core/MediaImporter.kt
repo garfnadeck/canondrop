@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.location.Location
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -76,10 +77,22 @@ class MediaImporter(private val context: Context) {
     suspend fun importFile(
         completed: FtpCompletedFile,
         settings: SettingsState,
+        location: Location? = null,
+        onLog: ((String) -> Unit)? = null,
         enqueueToDrive: suspend (File, String, Long) -> File?,
-        enqueueToLightroom: suspend (File, String, Long) -> File?
+        enqueueToLightroom: suspend (File, String, Long, Location?) -> File?
     ): TransferredItem = withContext(Dispatchers.IO) {
         val format = MediaFormat.detect(completed.filename)
+
+        // Losslessly inject EXIF GPS (JPEG/HEIF) or in-place XMP GPS (Canon .CR3) BEFORE saving or cloud upload
+        if (settings.geotagPhotos && location != null) {
+            val stamped = Cr3GpsInjector.injectGps(completed.tempFile, format, location)
+            if (stamped) {
+                onLog?.invoke("GPS gravado em ${completed.filename} (${"%.5f".format(Locale.US, location.latitude)}, ${"%.5f".format(Locale.US, location.longitude)})")
+            }
+        }
+
+        val effectiveByteCount = completed.tempFile.length().takeIf { it > 0L } ?: completed.byteCount
         val previewPath = generatePreview(completed.tempFile, format)
 
         var localFilePath: String? = null
@@ -92,7 +105,7 @@ class MediaImporter(private val context: Context) {
         if (format == MediaFormat.RAW && settings.rawDestination != RawDestination.FOLLOW_GENERAL) {
             when (settings.rawDestination) {
                 RawDestination.GOOGLE_DRIVE -> {
-                    val queued = enqueueToDrive(completed.tempFile, completed.filename, completed.byteCount)
+                    val queued = enqueueToDrive(completed.tempFile, completed.filename, effectiveByteCount)
                     if (queued != null) {
                         localFilePath = queued.absolutePath
                         queuedDrive = true
@@ -102,7 +115,7 @@ class MediaImporter(private val context: Context) {
                     }
                 }
                 RawDestination.ADOBE_LIGHTROOM -> {
-                    val queued = enqueueToLightroom(completed.tempFile, completed.filename, completed.byteCount)
+                    val queued = enqueueToLightroom(completed.tempFile, completed.filename, effectiveByteCount, location)
                     if (queued != null) {
                         localFilePath = queued.absolutePath
                         queuedLr = true
@@ -171,7 +184,7 @@ class MediaImporter(private val context: Context) {
             }
 
             if (settings.googleDriveSyncAllFormats) {
-                val queued = enqueueToDrive(completed.tempFile, completed.filename, completed.byteCount)
+                val queued = enqueueToDrive(completed.tempFile, completed.filename, effectiveByteCount)
                 if (queued != null) {
                     queuedDrive = true
                     labels.add("Google Drive")
@@ -179,7 +192,7 @@ class MediaImporter(private val context: Context) {
             }
 
             if (settings.lightroomSyncAllFormats) {
-                val queued = enqueueToLightroom(completed.tempFile, completed.filename, completed.byteCount)
+                val queued = enqueueToLightroom(completed.tempFile, completed.filename, effectiveByteCount, location)
                 if (queued != null) {
                     queuedLr = true
                     labels.add("Adobe Lightroom")

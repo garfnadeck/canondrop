@@ -415,19 +415,38 @@ final class CCAPIClient {
                 throw NSError(domain: "CCAPI", code: 0, userInfo: [NSLocalizedDescriptionKey: "Endereço inválido: \(baseURLString)"])
             }
 
-            let (data, http) = try await performRequest(URLRequest(url: rootURL))
+            let data: Data
+            let http: HTTPURLResponse
+            do {
+                (data, http) = try await performRequest(URLRequest(url: rootURL))
+            } catch {
+                // Automatic HTTPS:443 <-> HTTP:8080 fallback when camera toggles authenticated/anonymous CCAPI mode
+                let wasHTTPS = settings.ccapiUseHTTPS
+                let altPort = wasHTTPS ? 8080 : 443
+                let altHTTPS = !wasHTTPS
+                let altScheme = altHTTPS ? "https" : "http"
+                guard let altURL = URL(string: "\(altScheme)://\(ip):\(altPort)/ccapi") else { throw error }
+                onLog?("CCAPI: falha em \(baseURLString) (\(error.localizedDescription)), tentando \(altScheme)://\(ip):\(altPort)...")
+                var altReq = URLRequest(url: altURL)
+                altReq.timeoutInterval = 4
+                (data, http) = try await performRequest(altReq)
+                settings.ccapiPort = altPort
+                settings.ccapiUseHTTPS = altHTTPS
+                onLog?("CCAPI: câmera respondeu em \(altScheme)://\(ip):\(altPort) (salvo automaticamente)")
+            }
+
             if http.statusCode == 401 {
                 throw NSError(
                     domain: "CCAPI",
                     code: 401,
-                    userInfo: [NSLocalizedDescriptionKey: "Usuário ou senha recusados pela câmera (HTTP 401). Confira maiúsculas/minúsculas em 'Autenticação' na câmera Canon."]
+                    userInfo: [NSLocalizedDescriptionKey: "Usuário ou senha recusados pela câmera (HTTP 401). Confira maiúsculas/minúsculas ou desative a autenticação no CCAPI da câmera (modo anônimo)."]
                 )
             }
             if http.statusCode == 403 {
                 throw NSError(
                     domain: "CCAPI",
                     code: 403,
-                    userInfo: [NSLocalizedDescriptionKey: "Câmera ocupada por outro aparelho (HTTP 403 Not access). A Canon CCAPI aceita 1 aparelho por vez — desconecte no outro aparelho e reinicie a conexão CCAPI na câmera (Encerrar → Conectar)."]
+                    userInfo: [NSLocalizedDescriptionKey: "Câmera ocupada por outro aparelho (HTTP 403 Not access). Dica: desativar a autenticação de usuário no CCAPI da câmera (modo anônimo) permite conectar iPhone e Tablet ao mesmo tempo sem erro 403."]
                 )
             }
             guard (200...299).contains(http.statusCode) else {

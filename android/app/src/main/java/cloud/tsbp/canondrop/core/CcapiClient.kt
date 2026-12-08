@@ -150,7 +150,7 @@ private data class HttpResult(
 class CcapiClient(
     private val settings: AppSettings,
     private val stagingDir: File,
-    private val onProgress: (FtpTransferProgress) -> Unit,
+    private val onProgress: (FtpTransferProgress?) -> Unit,
     private val onFileDownloaded: (FtpCompletedFile) -> Unit,
     private val onLog: (String) -> Unit
 ) {
@@ -166,6 +166,8 @@ class CcapiClient(
     private var cachedContentsRootPath: String? = null
     @Volatile
     private var digestChallenge: DigestChallenge? = null
+    @Volatile
+    private var isDownloadingContent: Boolean = false
     private var liveViewJob: Job? = null
     private var eventPollingJob: Job? = null
     private var statusJob: Job? = null
@@ -392,15 +394,30 @@ class CcapiClient(
 
         disconnectInternal(sendOff = false)
         digestChallenge = null
+        isDownloadingContent = false
+        onProgress(null)
         _state.update { it.copy(isConnecting = true, connectionError = null) }
 
         runCatching {
-            val res = executeAuthenticated("${baseUrl()}/ccapi", "GET", null, 5000)
+            var res: HttpResult
+            try {
+                res = executeAuthenticated("${baseUrl()}/ccapi", "GET", null, 5000)
+            } catch (primaryErr: Exception) {
+                // Automatic HTTPS:443 <-> HTTP:8080 fallback when camera switches between authenticated & anonymous mode
+                val wasHttps = settings.current.ccapiUseHttps
+                val altPort = if (wasHttps) 8080 else 443
+                val altHttps = !wasHttps
+                val altScheme = if (altHttps) "https" else "http"
+                onLog("CCAPI: falha em ${baseUrl()} (${primaryErr.message}), tentando $altScheme://$ip:$altPort...")
+                res = executeAuthenticated("$altScheme://$ip:$altPort/ccapi", "GET", null, 4000)
+                settings.update { it.copy(ccapiPort = altPort, ccapiUseHttps = altHttps) }
+                onLog("CCAPI: câmera respondeu em $altScheme://$ip:$altPort (salvo automaticamente)")
+            }
             if (res.code == 401) {
-                throw IllegalStateException("Usuário ou senha recusados pela câmera (HTTP 401). Confira maiúsculas/minúsculas em 'Autenticação' na câmera Canon.")
+                throw IllegalStateException("Usuário ou senha recusados pela câmera (HTTP 401). Confira maiúsculas/minúsculas ou desative a autenticação no CCAPI da câmera (modo anônimo).")
             }
             if (res.code == 403) {
-                throw IllegalStateException("Câmera ocupada por outro aparelho (HTTP 403 Not access). A Canon CCAPI aceita 1 aparelho por vez — desconecte no outro aparelho e reinicie a conexão CCAPI na câmera (Encerrar → Conectar).")
+                throw IllegalStateException("Câmera ocupada por outro aparelho (HTTP 403 Not access). Dica: desativar a autenticação de usuário no CCAPI da câmera (modo anônimo) permite conectar iPhone e Tablet ao mesmo tempo sem erro 403.")
             }
             if (res.code !in 200..299) {
                 throw IllegalStateException("Erro HTTP ${res.code} ao conectar na CCAPI.")
@@ -456,6 +473,8 @@ class CcapiClient(
             }
         }
         digestChallenge = null
+        isDownloadingContent = false
+        onProgress(null)
         _state.update {
             it.copy(
                 isConnected = false,
@@ -522,7 +541,7 @@ class CcapiClient(
     }
 
     private fun refreshCameraStatus() {
-        if (!_state.value.isConnected) return
+        if (!_state.value.isConnected || isDownloadingContent) return
         runCatching {
             val res = executeAuthenticated(endpointUrl("devicestatus/batterylist", "ver110"), "GET", null, 4000)
             if (res.code in 200..299) {
@@ -870,37 +889,104 @@ class CcapiClient(
             return
         }
 
+        isDownloadingContent = true
         val startNs = System.nanoTime()
         onLog("CCAPI baixando $filename...")
         onProgress(FtpTransferProgress(filename, 0L, 0.0))
 
-        runCatching {
-            val res = executeAuthenticated(fullUrl, "GET", null, 90_000)
-            if (res.code !in 200..299 || res.bytes.isEmpty()) {
-                throw IllegalStateException("HTTP ${res.code}")
+        var tempFile: File? = null
+        var delivered = false
+        try {
+            val urlObj = URL(fullUrl)
+            val uriPath = if (urlObj.query.isNullOrEmpty()) urlObj.path.ifEmpty { "/" } else "${urlObj.path}?${urlObj.query}"
+            val user = settings.current.ccapiUsername
+            val pass = settings.current.ccapiPassword
+
+            fun openDownloadConn(auth: String?): HttpURLConnection =
+                openRawConnection(fullUrl, "GET", 10_000, auth, closeConnection = false).apply {
+                    readTimeout = 30_000
+                }
+
+            val initialAuth = digestChallenge?.takeIf { user.isNotEmpty() || pass.isNotEmpty() }
+                ?.buildHeader("GET", uriPath, user, pass)
+
+            var conn = openDownloadConn(initialAuth)
+            var code = conn.responseCode
+            if (code == 401 && (user.isNotEmpty() || pass.isNotEmpty())) {
+                val wwwAuth = conn.getHeaderField("WWW-Authenticate")
+                runCatching { conn.errorStream?.use { it.readBytes() } }
+                val parsed = wwwAuth?.let { DigestChallenge.parse(it) }
+                if (parsed != null) {
+                    digestChallenge = parsed
+                    conn = openDownloadConn(parsed.buildHeader("GET", uriPath, user, pass))
+                    code = conn.responseCode
+                } else if (wwwAuth?.startsWith("Basic", ignoreCase = true) == true) {
+                    val basic = "Basic " + Base64.encodeToString("$user:$pass".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    conn = openDownloadConn(basic)
+                    code = conn.responseCode
+                }
             }
+
+            if (code !in 200..299) {
+                runCatching { conn.errorStream?.use { it.readBytes() } }
+                throw IllegalStateException("HTTP $code")
+            }
+
             stagingDir.mkdirs()
-            val tempFile = File(stagingDir, "${UUID.randomUUID()}_$filename")
-            FileOutputStream(tempFile).use { it.write(res.bytes) }
+            val target = File(stagingDir, "${UUID.randomUUID()}_$filename")
+            tempFile = target
+
+            var totalBytes = 0L
+            var lastProgressNs = startNs
+            val buf = ByteArray(65_536)
+
+            conn.inputStream.use { input ->
+                FileOutputStream(target).use { out ->
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                        totalBytes += read
+
+                        val now = System.nanoTime()
+                        if (now - lastProgressNs >= 150_000_000L) {
+                            lastProgressNs = now
+                            val sec = ((now - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                            val bps = totalBytes / sec
+                            onProgress(FtpTransferProgress(filename, totalBytes, bps))
+                        }
+                    }
+                }
+            }
+
+            if (totalBytes <= 0L) {
+                throw IllegalStateException("Arquivo vazio recebido da câmera")
+            }
 
             val durationSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.001)
-            val bytes = res.bytes.size.toLong()
-            val mbps = (bytes / 1_048_576.0) / durationSec
-            onLog("CCAPI recebido $filename (${FtpServer.formatBytes(bytes)}) em ${"%.2f".format(durationSec)}s (${"%.1f".format(mbps)} MB/s)")
+            val mbps = (totalBytes / 1_048_576.0) / durationSec
+            onLog("CCAPI recebido $filename (${FtpServer.formatBytes(totalBytes)}) em ${"%.2f".format(durationSec)}s (${"%.1f".format(mbps)} MB/s)")
 
+            delivered = true
             onFileDownloaded(
                 FtpCompletedFile(
-                    tempFile = tempFile,
+                    tempFile = target,
                     filename = filename,
                     virtualPath = contentPath,
-                    byteCount = bytes,
+                    byteCount = totalBytes,
                     durationSeconds = durationSec,
                     remoteAddress = settings.current.ccapiCameraIp
                 )
             )
-        }.onFailure { err ->
+        } catch (err: Exception) {
             downloadedPaths.remove(contentPath)
+            runCatching { tempFile?.delete() }
             onLog("CCAPI erro ao baixar $filename: ${err.message}")
+        } finally {
+            isDownloadingContent = false
+            if (!delivered) {
+                onProgress(null)
+            }
         }
     }
 
