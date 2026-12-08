@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.6",
+          "buildVersion": "12",
+          "date": "2026-12-07T21:04:00-03:00",
+          "localizedDescription": "• Novo seletor \"Escolher Álbum do Lightroom\" (iOS + Android) listando automaticamente todos os álbuns da sua nuvem Adobe com busca e atualização em tempo real\n• Seleção direta pelo ID do álbum do Lightroom (mais rápido e preciso ao trocar entre casamentos/ensaios)",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.6/CanonDrop-v1.2.6-iOS.ipa",
+          "size": 2417257,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.5",
           "buildVersion": "11",
           "date": "2026-12-07T20:44:00-03:00",

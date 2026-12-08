@@ -74,6 +74,7 @@ data class SettingsState(
     val adobeClientId: String = "",
     val adobeClientSecret: String = "",
     val lightroomAlbumName: String = "CanonDrop",
+    val lightroomAlbumId: String = "",
     val lightroomSyncAllFormats: Boolean = false
 ) {
     val effectiveGoogleClientId: String
@@ -155,6 +156,7 @@ class AppSettings(context: Context) {
             },
             adobeClientSecret = prefs.getString("adobeClientSecret", "") ?: "",
             lightroomAlbumName = prefs.getString("lightroomAlbumName", "CanonDrop") ?: "CanonDrop",
+            lightroomAlbumId = prefs.getString("lightroomAlbumId", "") ?: "",
             lightroomSyncAllFormats = prefs.getBoolean("lightroomSyncAllFormats", false)
         )
     }
@@ -197,6 +199,7 @@ class AppSettings(context: Context) {
             putString("adobeClientId", next.adobeClientId.trim())
             putString("adobeClientSecret", next.adobeClientSecret.trim())
             putString("lightroomAlbumName", next.lightroomAlbumName)
+            putString("lightroomAlbumId", next.lightroomAlbumId)
             putBoolean("lightroomSyncAllFormats", next.lightroomSyncAllFormats)
             apply()
         }

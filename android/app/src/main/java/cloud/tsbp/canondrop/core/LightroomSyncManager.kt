@@ -49,6 +49,12 @@ data class LightroomCompletedRecord(
     val uploadedAtMs: Long = System.currentTimeMillis()
 )
 
+data class LightroomAlbum(
+    val id: String,
+    val name: String,
+    val subtype: String = "collection"
+)
+
 data class LightroomSyncState(
     val isSignedIn: Boolean = false,
     val isAuthenticating: Boolean = false,
@@ -62,7 +68,10 @@ data class LightroomSyncState(
     val uploadedCountSession: Int = 0,
     val waitingForNetworkReason: String? = null,
     val entries: List<LightroomQueueEntry> = emptyList(),
-    val completedRecords: List<LightroomCompletedRecord> = emptyList()
+    val completedRecords: List<LightroomCompletedRecord> = emptyList(),
+    val availableAlbums: List<LightroomAlbum> = emptyList(),
+    val isLoadingAlbums: Boolean = false,
+    val albumsError: String? = null
 )
 
 class LightroomSyncManager(
@@ -191,6 +200,7 @@ class LightroomSyncManager(
                     )
                 }
                 onLog("Adobe Lightroom conectado (${prefs.getString("user_name", "Conta Adobe")})")
+                fetchAlbums()
                 processQueueIfPossible()
             }.onFailure { err ->
                 _state.update { it.copy(isAuthenticating = false, authError = err.message ?: "Falha ao autenticar Adobe") }
@@ -214,7 +224,10 @@ class LightroomSyncManager(
                 authError = null,
                 isUploading = false,
                 activeFilename = null,
-                activeProgress = 0f
+                activeProgress = 0f,
+                availableAlbums = emptyList(),
+                isLoadingAlbums = false,
+                albumsError = null
             )
         }
         onLog("Adobe Lightroom desconectado.")
@@ -617,8 +630,9 @@ class LightroomSyncManager(
 
         // Step 3: Optionally place into Lightroom Album
         val targetAlbum = settings.current.lightroomAlbumName.trim()
-        if (targetAlbum.isNotEmpty()) {
-            val albumId = ensureAlbum(cid, targetAlbum, token, apiKey)
+        val savedAlbumId = settings.current.lightroomAlbumId.trim()
+        if (savedAlbumId.isNotEmpty() || targetAlbum.isNotEmpty()) {
+            val albumId = if (savedAlbumId.isNotEmpty()) savedAlbumId else ensureAlbum(cid, targetAlbum, token, apiKey)
             if (!albumId.isNullOrBlank()) {
                 val addPayload = JSONObject().apply {
                     put("resources", JSONArray().apply {
@@ -626,17 +640,77 @@ class LightroomSyncManager(
                     })
                 }
                 runCatching {
-                    httpJsonRequest(
+                    val (addCode, addBody) = httpJsonRequest(
                         "PUT",
                         "https://lr.adobe.io/v2/catalogs/$cid/albums/$albumId/assets",
                         token,
                         apiKey,
                         addPayload.toString()
                     )
+                    if (addCode in 200..299) {
+                        onLog("Lightroom: $filename adicionado ao álbum '$targetAlbum'")
+                    } else {
+                        onLog("Lightroom aviso ao adicionar no álbum '$targetAlbum' HTTP $addCode: ${addBody.take(140)}")
+                    }
                 }
             }
         }
         onProgress(1f)
+    }
+
+    fun fetchAlbums() {
+        if (!_state.value.isSignedIn) return
+        scope.launch {
+            _state.update { it.copy(isLoadingAlbums = true, albumsError = null) }
+            runCatching {
+                val token = validAccessToken()
+                val apiKey = settings.current.effectiveAdobeClientId
+                var cid = prefs.getString("catalog_id", null)
+                if (cid.isNullOrBlank()) {
+                    verifyAccountAndCatalog()
+                    cid = prefs.getString("catalog_id", null)
+                        ?: throw IllegalStateException("Catálogo Lightroom indisponível.")
+                }
+
+                val collected = mutableListOf<LightroomAlbum>()
+                var nextUrl: String? = "https://lr.adobe.io/v2/catalogs/$cid/albums?subtype=collection&limit=100"
+                var pages = 0
+
+                while (nextUrl != null && pages < 4) {
+                    pages++
+                    val (code, body) = httpJsonRequest("GET", nextUrl, token, apiKey)
+                    if (code !in 200..299) {
+                        throw IllegalStateException("Erro ao buscar álbuns HTTP $code: ${body.take(100)}")
+                    }
+                    val json = parseLightroomJson(body)
+                    val resources = json.optJSONArray("resources")
+                    if (resources != null) {
+                        for (i in 0 until resources.length()) {
+                            val item = resources.optJSONObject(i) ?: continue
+                            val id = item.optString("id", "").trim()
+                            val name = item.optJSONObject("payload")?.optString("name", "")?.trim().orEmpty()
+                            val subtype = item.optString("subtype", "collection")
+                            if (id.isNotEmpty() && name.isNotEmpty()) {
+                                collected.add(LightroomAlbum(id = id, name = name, subtype = subtype))
+                            }
+                        }
+                    }
+                    val nextHref = json.optJSONObject("links")?.optJSONObject("next")?.optString("href", "")?.trim().orEmpty()
+                    nextUrl = if (nextHref.isNotEmpty()) {
+                        val base = json.optString("base", "https://lr.adobe.io/v2/")
+                        if (nextHref.startsWith("http")) nextHref else "$base$nextHref"
+                    } else null
+                }
+
+                collected.distinctBy { it.id }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+            }.onSuccess { albums ->
+                _state.update { it.copy(availableAlbums = albums, isLoadingAlbums = false, albumsError = null) }
+                onLog("Lightroom: ${albums.size} álbum(ns) carregado(s)")
+            }.onFailure { err ->
+                _state.update { it.copy(isLoadingAlbums = false, albumsError = err.message ?: "Erro ao listar álbuns") }
+                onLog("Lightroom erro ao listar álbuns: ${err.message}")
+            }
+        }
     }
 
     private fun ensureAlbum(catalogId: String, albumName: String, token: String, apiKey: String): String? {

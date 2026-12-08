@@ -22,6 +22,12 @@ struct LightroomCompletedRecord: Codable, Identifiable {
     let uploadedAt: Date
 }
 
+struct LightroomAlbum: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let subtype: String
+}
+
 @Observable
 @MainActor
 final class LightroomSyncManager: NSObject {
@@ -36,6 +42,9 @@ final class LightroomSyncManager: NSObject {
 
     var entries: [LightroomQueueEntry] = []
     var completedRecords: [LightroomCompletedRecord] = []
+    var availableAlbums: [LightroomAlbum] = []
+    var isLoadingAlbums = false
+    var albumsError: String?
     var isUploading = false
     var activeUploadFilename: String?
     var activeUploadProgress: Double = 0
@@ -160,6 +169,7 @@ final class LightroomSyncManager: NSObject {
             try await exchangeAuthCode(code: code, verifier: verifier, clientId: clientId)
             try await verifyAccountAndCatalog()
             onLog?("Adobe Lightroom conectado (\(connectedAccountName ?? "Conta Adobe"))")
+            await fetchAlbums()
             processQueueIfPossible()
         } catch {
             self.authSession = nil
@@ -190,6 +200,8 @@ final class LightroomSyncManager: NSObject {
         catalogId = nil
         cachedAlbumId = nil
         cachedAlbumName = nil
+        availableAlbums = []
+        albumsError = nil
         authError = nil
         onLog?("Adobe Lightroom desconectado.")
     }
@@ -540,8 +552,15 @@ final class LightroomSyncManager: NSObject {
 
         // Step 3: Add asset to user's Lightroom album
         let targetAlbum = settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !targetAlbum.isEmpty {
-            if let albumId = try? await ensureAlbum(catalogId: cid, name: targetAlbum, token: token, apiKey: apiKey) {
+        let savedAlbumId = settings.lightroomAlbumId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !savedAlbumId.isEmpty || !targetAlbum.isEmpty {
+            let resolvedAlbumId: String?
+            if !savedAlbumId.isEmpty {
+                resolvedAlbumId = savedAlbumId
+            } else {
+                resolvedAlbumId = try? await ensureAlbum(catalogId: cid, name: targetAlbum, token: token, apiKey: apiKey)
+            }
+            if let albumId = resolvedAlbumId {
                 let addURL = URL(string: "https://lr.adobe.io/v2/catalogs/\(cid)/albums/\(albumId)/assets")!
                 var addReq = URLRequest(url: addURL)
                 addReq.httpMethod = "PUT"
@@ -551,10 +570,82 @@ final class LightroomSyncManager: NSObject {
                 addReq.httpBody = try JSONSerialization.data(withJSONObject: [
                     "resources": [["id": assetId]]
                 ])
-                _ = try? await URLSession.shared.data(for: addReq)
+                let (addData, addResp) = try await URLSession.shared.data(for: addReq)
+                if let addCode = (addResp as? HTTPURLResponse)?.statusCode {
+                    if (200...299).contains(addCode) {
+                        onLog?("Lightroom: \(originalFilename) adicionado ao álbum '\(targetAlbum)'")
+                    } else {
+                        let body = String(data: addData, encoding: .utf8) ?? ""
+                        onLog?("Lightroom aviso ao adicionar no álbum '\(targetAlbum)' HTTP \(addCode): \(body.prefix(140))")
+                    }
+                }
             }
         }
         activeUploadProgress = 1.0
+    }
+
+    func fetchAlbums() async {
+        guard isSignedIn else { return }
+        isLoadingAlbums = true
+        albumsError = nil
+        defer { isLoadingAlbums = false }
+
+        do {
+            let token = try await validAccessToken()
+            let apiKey = settings.effectiveAdobeClientID
+            if catalogId == nil {
+                try await verifyAccountAndCatalog()
+            }
+            guard let cid = catalogId else {
+                albumsError = "Catálogo Lightroom indisponível."
+                return
+            }
+
+            var collected: [LightroomAlbum] = []
+            var nextPath: String? = "https://lr.adobe.io/v2/catalogs/\(cid)/albums?subtype=collection&limit=100"
+            var pages = 0
+
+            while let urlStr = nextPath, let url = URL(string: urlStr), pages < 4 {
+                pages += 1
+                var req = URLRequest(url: url)
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                req.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard let code = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(code) else {
+                    let body = String(data: data, encoding: .utf8) ?? ""
+                    albumsError = "Erro ao buscar álbuns HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0): \(body.prefix(100))"
+                    return
+                }
+                guard let json = Self.parseLightroomJSON(data) else { break }
+                if let resources = json["resources"] as? [[String: Any]] {
+                    for res in resources {
+                        if let id = res["id"] as? String,
+                           let payload = res["payload"] as? [String: Any],
+                           let name = payload["name"] as? String, !name.isEmpty {
+                            let subtype = (res["subtype"] as? String) ?? "collection"
+                            collected.append(LightroomAlbum(id: id, name: name, subtype: subtype))
+                        }
+                    }
+                }
+                if let links = json["links"] as? [String: Any],
+                   let next = links["next"] as? [String: Any],
+                   let href = next["href"] as? String, !href.isEmpty {
+                    let base = (json["base"] as? String) ?? "https://lr.adobe.io/v2/"
+                    nextPath = href.hasPrefix("http") ? href : (base + href)
+                } else {
+                    nextPath = nil
+                }
+            }
+
+            var seen = Set<String>()
+            let unique = collected.filter { seen.insert($0.id).inserted }
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            self.availableAlbums = unique
+            onLog?("Lightroom: \(unique.count) álbum(ns) carregado(s)")
+        } catch {
+            albumsError = error.localizedDescription
+            onLog?("Lightroom erro ao listar álbuns: \(error.localizedDescription)")
+        }
     }
 
     private func ensureAlbum(catalogId: String, name: String, token: String, apiKey: String) async throws -> String {

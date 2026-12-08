@@ -28,6 +28,8 @@ struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .network
     @State private var portText = ""
     @State private var showFolderPicker = false
+    @State private var showLightroomAlbumPicker = false
+    @State private var albumSearchText = ""
     @State private var copiedBanner: String?
 
     var body: some View {
@@ -115,6 +117,9 @@ struct SettingsView: View {
                 FolderPicker { url in
                     manager.saveExternalFolder(url: url)
                 }
+            }
+            .sheet(isPresented: $showLightroomAlbumPicker) {
+                lightroomAlbumPickerSheet
             }
         }
     }
@@ -644,12 +649,45 @@ struct SettingsView: View {
             }
 
             Section {
+                if lr.isSignedIn {
+                    Button {
+                        albumSearchText = ""
+                        showLightroomAlbumPicker = true
+                        Task { await lr.fetchAlbums() }
+                    } label: {
+                        HStack {
+                            Label("Escolher Álbum do Lightroom", systemImage: "folder.badge.gearshape")
+                            Spacer()
+                            if lr.isLoadingAlbums {
+                                ProgressView()
+                            } else {
+                                Text(settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? "Todas as Fotos"
+                                     : settings.lightroomAlbumName)
+                                    .font(.caption)
+                                    .foregroundStyle(.cyan)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
                 HStack {
-                    Text("Álbum no Lightroom")
+                    Text("Nome manual do álbum")
                     Spacer()
-                    TextField("CanonDrop", text: $settings.lightroomAlbumName)
+                    TextField("Todas as Fotos", text: $settings.lightroomAlbumName)
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(.secondary)
+                        .onChange(of: settings.lightroomAlbumName) { _, newValue in
+                            if let match = lr.availableAlbums.first(where: { $0.name.caseInsensitiveCompare(newValue.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame }) {
+                                settings.lightroomAlbumId = match.id
+                            } else {
+                                settings.lightroomAlbumId = ""
+                            }
+                        }
                 }
 
                 Toggle("Enviar também JPEG/HEIF além do RAW", isOn: $settings.lightroomSyncAllFormats)
@@ -991,6 +1029,98 @@ struct SettingsView: View {
         .task {
             if ota.latestRelease == nil {
                 await ota.checkForUpdates()
+            }
+        }
+    }
+
+    private var lightroomAlbumPickerSheet: some View {
+        let lr = manager.lightroomSync
+        let settings = manager.settings
+        let query = albumSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = query.isEmpty
+            ? lr.availableAlbums
+            : lr.availableAlbums.filter { $0.name.localizedCaseInsensitiveContains(query) }
+
+        return NavigationStack {
+            List {
+                Section {
+                    Button {
+                        settings.lightroomAlbumName = ""
+                        settings.lightroomAlbumId = ""
+                        showLightroomAlbumPicker = false
+                    } label: {
+                        HStack {
+                            Label("Todas as Fotos (sem álbum)", systemImage: "photo.on.rectangle.angled")
+                            Spacer()
+                            if settings.lightroomAlbumName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(.cyan)
+                                    .fontWeight(.bold)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    if lr.isLoadingAlbums && lr.availableAlbums.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Carregando álbuns da nuvem Adobe...")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let err = lr.albumsError {
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    } else if filtered.isEmpty {
+                        Text(query.isEmpty
+                             ? "Nenhum álbum encontrado. Crie um álbum no app Adobe Lightroom e toque em Atualizar."
+                             : "Nenhum álbum encontrado para \"\(query)\".")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(filtered) { album in
+                            let selected = (settings.lightroomAlbumId == album.id) ||
+                                (settings.lightroomAlbumId.isEmpty && settings.lightroomAlbumName.caseInsensitiveCompare(album.name) == .orderedSame)
+                            Button {
+                                settings.lightroomAlbumName = album.name
+                                settings.lightroomAlbumId = album.id
+                                showLightroomAlbumPicker = false
+                            } label: {
+                                HStack {
+                                    Label(album.name, systemImage: "folder.fill")
+                                    Spacer()
+                                    if selected {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(.cyan)
+                                            .fontWeight(.bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Seus Álbuns no Lightroom Cloud (\(filtered.count))")
+                }
+            }
+            .searchable(text: $albumSearchText, prompt: "Filtrar álbuns (ex.: casamento)")
+            .navigationTitle("Escolher Álbum")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Fechar") {
+                        showLightroomAlbumPicker = false
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await lr.fetchAlbums() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(lr.isLoadingAlbums)
+                }
             }
         }
     }

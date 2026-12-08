@@ -330,6 +330,10 @@ final class AppSettings {
         didSet { defaults.set(lightroomAlbumName, forKey: "lightroomAlbumName") }
     }
 
+    var lightroomAlbumId: String {
+        didSet { defaults.set(lightroomAlbumId, forKey: "lightroomAlbumId") }
+    }
+
     var lightroomSyncAllFormats: Bool {
         didSet { defaults.set(lightroomSyncAllFormats, forKey: "lightroomSyncAllFormats") }
     }
@@ -392,6 +396,7 @@ final class AppSettings {
         }
         self.adobeClientSecret = defaults.string(forKey: "adobeClientSecret") ?? ""
         self.lightroomAlbumName = defaults.string(forKey: "lightroomAlbumName") ?? "CanonDrop"
+        self.lightroomAlbumId = defaults.string(forKey: "lightroomAlbumId") ?? ""
         self.lightroomSyncAllFormats = defaults.object(forKey: "lightroomSyncAllFormats") as? Bool ?? false
     }
 
