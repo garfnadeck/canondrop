@@ -427,7 +427,7 @@ final class CCAPIClient {
                 throw NSError(
                     domain: "CCAPI",
                     code: 403,
-                    userInfo: [NSLocalizedDescriptionKey: "A câmera recusou acesso (HTTP 403 Not access). Desconecte outro aparelho ou reinicie a conexão CCAPI na câmera."]
+                    userInfo: [NSLocalizedDescriptionKey: "Câmera ocupada por outro aparelho (HTTP 403 Not access). A Canon CCAPI aceita 1 aparelho por vez — desconecte no outro aparelho e reinicie a conexão CCAPI na câmera (Encerrar → Conectar)."]
                 )
             }
             guard (200...299).contains(http.statusCode) else {
@@ -469,17 +469,40 @@ final class CCAPIClient {
     }
 
     func disconnect() {
-        stopLiveView(sendOffCommand: isConnected, resumeBackgroundPolling: false)
+        let wasConnected = isConnected
+        let oldSession = session
+        let pollingToCancel = workingPollingURL
+
+        stopLiveView(sendOffCommand: wasConnected, resumeBackgroundPolling: false)
         eventPollingTask?.cancel()
         eventPollingTask = nil
         statusRefreshTask?.cancel()
         statusRefreshTask = nil
-        let wasConnected = isConnected
         isConnected = false
         currentFrame = nil
         fps = 0
+        digestChallenge = nil
+
         if wasConnected {
             onConnectionChanged?(false)
+            // Send DELETE event/polling with Connection: close and tear down Keep-Alive TCP socket so the camera releases the slot cleanly
+            Task { [weak self] in
+                if let url = pollingToCancel {
+                    var delReq = URLRequest(url: url)
+                    delReq.httpMethod = "DELETE"
+                    delReq.setValue("close", forHTTPHeaderField: "Connection")
+                    delReq.timeoutInterval = 2
+                    _ = try? await self?.performRequest(delReq)
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+                oldSession?.invalidateAndCancel()
+                if let self, self.session === oldSession {
+                    self.rebuildSession()
+                }
+            }
+        } else {
+            oldSession?.invalidateAndCancel()
+            rebuildSession()
         }
     }
 

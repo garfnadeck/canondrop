@@ -263,25 +263,50 @@ private fun ServerStatusCard(repository: TransferRepository, uiState: cloud.tsbp
             }
 
             if (!ccapiConnected) {
-                Button(
-                    onClick = {
-                        repository.networkMonitor.refresh()
-                        if (uiState.settings.ccapiCameraIp.isBlank()) {
-                            repository.ccapi.autoDiscoverAndConnect(
-                                knownPeerIps = uiState.connectedClientIps,
-                                wifiIp = uiState.network.wifiIp,
-                                autoStartLiveView = false
-                            )
-                        } else {
-                            repository.ccapi.connect(autoStartLiveView = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            repository.networkMonitor.refresh()
+                            if (uiState.settings.ccapiCameraIp.isBlank()) {
+                                repository.ccapi.autoDiscoverAndConnect(
+                                    knownPeerIps = uiState.connectedClientIps,
+                                    wifiIp = uiState.network.wifiIp,
+                                    autoStartLiveView = false
+                                )
+                            } else {
+                                repository.ccapi.connect(autoStartLiveView = false)
+                            }
+                        },
+                        enabled = !ccapiState.isConnecting && !ccapiState.isScanning,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            if (ccapiState.isConnecting || ccapiState.isScanning) "Conectando na câmera Canon..."
+                            else "Conectar Auto-Sync (Sem Live View)"
+                        )
+                    }
+                    if (uiState.settings.ccapiCameraIp.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                repository.networkMonitor.refresh()
+                                repository.ccapi.autoDiscoverAndConnect(
+                                    knownPeerIps = uiState.connectedClientIps,
+                                    wifiIp = uiState.network.wifiIp,
+                                    autoStartLiveView = false
+                                )
+                            },
+                            enabled = !ccapiState.isConnecting && !ccapiState.isScanning
+                        ) {
+                            Text("Buscar IP")
                         }
-                    },
-                    enabled = !ccapiState.isConnecting && !ccapiState.isScanning,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    }
+                }
+                if (ccapiState.connectionError != null) {
                     Text(
-                        if (ccapiState.isConnecting || ccapiState.isScanning) "Conectando na câmera Canon..."
-                        else "Conectar Auto-Sync (Sem Live View)"
+                        text = ccapiState.connectionError!!,
+                        color = StatusOrange,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                 }
             } else {

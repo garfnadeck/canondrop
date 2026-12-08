@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.2.9",
+          "buildVersion": "15",
+          "date": "2026-12-07T22:00:00-03:00",
+          "localizedDescription": "• Encerramento limpo da sessão CCAPI ao desconectar (envia DELETE event/polling com Connection: close e fecha o socket Keep-Alive TLS) para liberar a câmera para outro aparelho (iPhone ↔ Tablet)\n• Busca rápida de IP da câmera priorizando a sub-rede Wi-Fi local antes dos padrões do AP da Canon + novo botão \"Buscar IP\" no Receptor Android\n• Mensagem clara em português quando a câmera retornar HTTP 403 Not access (sessão exclusiva ocupada por outro aparelho) e exibição de erros direto na tela Receptor do Android",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.2.9/CanonDrop-v1.2.9-iOS.ipa",
+          "size": 2424576,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2.8",
           "buildVersion": "14",
           "date": "2026-12-07T21:22:00-03:00",

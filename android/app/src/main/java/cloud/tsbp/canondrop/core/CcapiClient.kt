@@ -187,7 +187,13 @@ class CcapiClient(
         return "$scheme://$host:${s.ccapiPort}"
     }
 
-    private fun openRawConnection(urlStr: String, method: String, timeoutMs: Int, authHeader: String?): HttpURLConnection {
+    private fun openRawConnection(
+        urlStr: String,
+        method: String,
+        timeoutMs: Int,
+        authHeader: String?,
+        closeConnection: Boolean = false
+    ): HttpURLConnection {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         if (conn is HttpsURLConnection) {
             conn.sslSocketFactory = trustAllSslContext.socketFactory
@@ -197,26 +203,38 @@ class CcapiClient(
         conn.connectTimeout = timeoutMs
         conn.readTimeout = timeoutMs
         conn.useCaches = false
-        conn.setRequestProperty("Connection", "keep-alive")
+        conn.setRequestProperty("Connection", if (closeConnection) "close" else "keep-alive")
         if (!authHeader.isNullOrBlank()) {
             conn.setRequestProperty("Authorization", authHeader)
         }
         return conn
     }
 
-    private fun executeSingle(urlStr: String, method: String, jsonBody: String?, timeoutMs: Int, authHeader: String?): HttpResult {
-        val conn = openRawConnection(urlStr, method, timeoutMs, authHeader)
-        if (jsonBody != null) {
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
+    private fun executeSingle(
+        urlStr: String,
+        method: String,
+        jsonBody: String?,
+        timeoutMs: Int,
+        authHeader: String?,
+        closeConnection: Boolean = false
+    ): HttpResult {
+        val conn = openRawConnection(urlStr, method, timeoutMs, authHeader, closeConnection)
+        try {
+            if (jsonBody != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
+            }
+            val code = conn.responseCode
+            val wwwAuth = conn.getHeaderField("WWW-Authenticate")
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            return HttpResult(code, bytes, wwwAuth)
+        } finally {
+            if (closeConnection) {
+                runCatching { conn.disconnect() }
+            }
         }
-        val code = conn.responseCode
-        val wwwAuth = conn.getHeaderField("WWW-Authenticate")
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        // Drain & close stream WITHOUT calling conn.disconnect() so Android reuses the pooled TLS Keep-Alive socket!
-        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-        return HttpResult(code, bytes, wwwAuth)
     }
 
     private fun executeAuthenticated(urlStr: String, method: String = "GET", jsonBody: String? = null, timeoutMs: Int = 6000): HttpResult {
@@ -254,11 +272,7 @@ class CcapiClient(
             _state.update { it.copy(isScanning = true, connectionError = null) }
             try {
                 val candidates = linkedSetOf<Triple<String, Int, Boolean>>()
-                // 1. Canon Camera Access Point default IPs first
-                for (apIp in listOf("192.168.1.2", "192.168.1.1", "192.168.0.1", "192.168.0.2")) {
-                    candidates.add(Triple(apIp, 443, true))
-                    candidates.add(Triple(apIp, 8080, false))
-                }
+                // 1. Saved IP & known FTP peers FIRST for instant reconnect
                 val saved = sanitizeHost(settings.current.ccapiCameraIp)
                 if (saved.isNotBlank()) {
                     candidates.add(Triple(saved, settings.current.ccapiPort, settings.current.ccapiUseHttps))
@@ -269,17 +283,31 @@ class CcapiClient(
                     candidates.add(Triple(ip, 443, true))
                     candidates.add(Triple(ip, 8080, false))
                 }
+                // 2. Priority hosts on current Wi-Fi subnet (.1..20)
                 if (!wifiIp.isNullOrBlank()) {
                     val parts = wifiIp.split(".")
                     if (parts.size == 4) {
                         val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
                         val myHost = parts[3].toIntOrNull()
-                        for (ph in listOf(1, 2, 3, 10)) {
+                        for (ph in listOf(2, 1, 3, 4, 5, 10, 11, 12, 20)) {
                             if (ph != myHost) {
                                 candidates.add(Triple("$prefix.$ph", 443, true))
                                 candidates.add(Triple("$prefix.$ph", 8080, false))
                             }
                         }
+                    }
+                }
+                // 3. Canon Camera Access Point default IPs
+                for (apIp in listOf("192.168.1.2", "192.168.1.1", "192.168.0.1", "192.168.0.2")) {
+                    candidates.add(Triple(apIp, 443, true))
+                    candidates.add(Triple(apIp, 8080, false))
+                }
+                // 4. Full local Wi-Fi /24 scan
+                if (!wifiIp.isNullOrBlank()) {
+                    val parts = wifiIp.split(".")
+                    if (parts.size == 4) {
+                        val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
+                        val myHost = parts[3].toIntOrNull()
                         for (h in 1..254) {
                             if (h != myHost) {
                                 candidates.add(Triple("$prefix.$h", 443, true))
@@ -333,7 +361,7 @@ class CcapiClient(
     private fun probeCamera(ip: String, port: Int, https: Boolean): Triple<String, Int, Boolean>? {
         return runCatching {
             val scheme = if (https) "https" else "http"
-            val res = executeSingle("$scheme://$ip:$port/ccapi", "GET", null, 1000, null)
+            val res = executeSingle("$scheme://$ip:$port/ccapi", "GET", null, 700, null, closeConnection = true)
             if (res.code == 401 && res.wwwAuthenticate?.contains("CameraControlApi") == true) {
                 return Triple(ip, port, https)
             }
@@ -370,6 +398,9 @@ class CcapiClient(
             val res = executeAuthenticated("${baseUrl()}/ccapi", "GET", null, 5000)
             if (res.code == 401) {
                 throw IllegalStateException("Usuário ou senha recusados pela câmera (HTTP 401). Confira maiúsculas/minúsculas em 'Autenticação' na câmera Canon.")
+            }
+            if (res.code == 403) {
+                throw IllegalStateException("Câmera ocupada por outro aparelho (HTTP 403 Not access). A Canon CCAPI aceita 1 aparelho por vez — desconecte no outro aparelho e reinicie a conexão CCAPI na câmera (Encerrar → Conectar).")
             }
             if (res.code !in 200..299) {
                 throw IllegalStateException("Erro HTTP ${res.code} ao conectar na CCAPI.")
@@ -417,12 +448,19 @@ class CcapiClient(
         eventPollingJob = null
         statusJob?.cancel()
         statusJob = null
+        val pollUrl = workingPollingUrl
         if (sendOff) {
             runCatching { sendLiveViewConfig("off", "on") }
+            if (!pollUrl.isNullOrBlank()) {
+                runCatching { executeSingle(pollUrl, "DELETE", null, 2000, null, closeConnection = true) }
+            }
         }
+        digestChallenge = null
         _state.update {
             it.copy(
                 isConnected = false,
+                isConnecting = false,
+                isScanning = false,
                 isLiveViewActive = false,
                 currentFrame = null,
                 fps = 0.0
