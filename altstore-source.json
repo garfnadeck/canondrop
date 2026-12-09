@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.4.4",
+          "buildVersion": "23",
+          "date": "2026-12-09T07:40:00-03:00",
+          "localizedDescription": "• Android (Tablets): corrigido contraste dos títulos principais (Recebidas, Ajustes e Guia Canon) nos temas escuros usando Surface com onBackground\n• Android: linha de versão na Splash Screen Editorial Minimal agora exibe em uma única linha limpa acima de BY @TSBP\n• Site oficial (docs/index.html) e README atualizados com todos os recursos da série v1.4.x",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.4.4/CanonDrop-v1.4.4-iOS.ipa",
+          "size": 2595581,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.3",
           "buildVersion": "22",
           "date": "2026-12-08T23:16:00-03:00",

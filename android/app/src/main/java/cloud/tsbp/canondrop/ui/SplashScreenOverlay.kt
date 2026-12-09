@@ -173,13 +173,13 @@ fun SplashScreenOverlay(onFinished: () -> Unit) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .width(160.dp),
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .width(160.dp)
                     .height(2.5.dp)
                     .clip(RoundedCornerShape(50))
                     .background(palette.textPrimary.copy(alpha = 0.12f))
@@ -201,6 +201,7 @@ fun SplashScreenOverlay(onFinished: () -> Unit) {
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 1.2.sp,
+                    maxLines = 1,
                     color = palette.textSecondary.copy(alpha = 0.78f)
                 )
                 Text(
@@ -209,6 +210,7 @@ fun SplashScreenOverlay(onFinished: () -> Unit) {
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 2.8.sp,
+                    maxLines = 1,
                     color = palette.textPrimary.copy(alpha = 0.74f)
                 )
             }
