@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,6 +81,7 @@ class TransferRepository(private val appContext: Context) {
         onLog = ::appendLog
     )
 
+    private val historyFile = File(appContext.filesDir, "session_history.json")
     private val _uiState = MutableStateFlow(AppUiState(settings = settings.current))
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
@@ -111,6 +114,17 @@ class TransferRepository(private val appContext: Context) {
     )
 
     init {
+        val restored = loadHistory()
+        if (restored.isNotEmpty()) {
+            _uiState.update { st ->
+                st.copy(
+                    items = restored,
+                    totalBytes = restored.sumOf { it.byteCount },
+                    latestTetherItem = restored.firstOrNull()
+                )
+            }
+        }
+
         networkMonitor.onNetworkChanged = {
             driveSync.refreshNetworkStateAndProcess()
             lightroomSync.refreshNetworkStateAndProcess()
@@ -174,6 +188,8 @@ class TransferRepository(private val appContext: Context) {
 
     fun clearHistory() {
         _uiState.update { it.copy(items = emptyList(), totalBytes = 0L, latestTetherItem = null) }
+        runCatching { historyFile.delete() }
+        runCatching { File(appContext.filesDir, "Thumbnails").listFiles()?.forEach { it.delete() } }
     }
 
     fun clearLogs() {
@@ -187,14 +203,23 @@ class TransferRepository(private val appContext: Context) {
             .filter { it.exists() }
     }
 
+    fun shareableFavoriteFiles(): List<File> {
+        return _uiState.value.items
+            .filter { it.curationFlag == CurationFlag.FAVORITE }
+            .mapNotNull { it.localFilePath?.let(::File)?.takeIf(File::exists) ?: it.previewImagePath?.let(::File)?.takeIf(File::exists) }
+            .distinctBy { it.absolutePath }
+    }
+
     fun setCurationFlag(itemId: String, flag: CurationFlag) {
         val current = _uiState.value.items.firstOrNull { it.id == itemId } ?: return
         val nextFlag = if (current.curationFlag == flag) CurationFlag.NONE else flag
 
         val immediateUpdate = current.copy(curationFlag = nextFlag)
         _uiState.update { st ->
+            val updatedList = st.items.map { if (it.id == itemId) immediateUpdate else it }
+            saveHistoryAsync(updatedList)
             st.copy(
-                items = st.items.map { if (it.id == itemId) immediateUpdate else it },
+                items = updatedList,
                 latestTetherItem = if (st.latestTetherItem?.id == itemId) immediateUpdate else st.latestTetherItem
             )
         }
@@ -237,15 +262,17 @@ class TransferRepository(private val appContext: Context) {
                 if (qLr || qDrive) {
                     val finalLabel = newLabels.joinToString(" + ").ifEmpty { current.destinationLabel }
                     _uiState.update { st ->
+                        val updatedList = st.items.map { item ->
+                            if (item.id == itemId) item.copy(
+                                queuedForLightroom = qLr,
+                                queuedForGoogleDrive = qDrive,
+                                pendingApprovalForCloud = false,
+                                destinationLabel = finalLabel
+                            ) else item
+                        }
+                        saveHistoryAsync(updatedList)
                         st.copy(
-                            items = st.items.map { item ->
-                                if (item.id == itemId) item.copy(
-                                    queuedForLightroom = qLr,
-                                    queuedForGoogleDrive = qDrive,
-                                    pendingApprovalForCloud = false,
-                                    destinationLabel = finalLabel
-                                ) else item
-                            },
+                            items = updatedList,
                             latestTetherItem = st.latestTetherItem?.let { latest ->
                                 if (latest.id == itemId) latest.copy(
                                     queuedForLightroom = qLr,
@@ -294,8 +321,10 @@ class TransferRepository(private val appContext: Context) {
         )
 
         _uiState.update { st ->
+            val updated = (listOf(item) + st.items).take(500)
+            saveHistoryAsync(updated)
             st.copy(
-                items = listOf(item) + st.items,
+                items = updated,
                 totalBytes = st.totalBytes + item.byteCount,
                 latestTetherItem = item
             )
@@ -317,6 +346,7 @@ class TransferRepository(private val appContext: Context) {
                     item.copy(uploadedToGoogleDrive = true)
                 } else item
             }
+            if (marked) saveHistoryAsync(updated)
             st.copy(items = updated)
         }
     }
@@ -330,8 +360,88 @@ class TransferRepository(private val appContext: Context) {
                     item.copy(uploadedToLightroom = true)
                 } else item
             }
+            if (marked) saveHistoryAsync(updated)
             st.copy(items = updated)
         }
+    }
+
+    private fun saveHistoryAsync(items: List<TransferredItem>) {
+        val snapshot = items.take(500)
+        scope.launch {
+            runCatching {
+                val arr = JSONArray()
+                snapshot.forEach { item ->
+                    arr.put(JSONObject().apply {
+                        put("id", item.id)
+                        put("filename", item.filename)
+                        put("format", item.format.name)
+                        put("byteCount", item.byteCount)
+                        put("durationSeconds", item.durationSeconds)
+                        put("timestampMs", item.timestampMs)
+                        put("destinationLabel", item.destinationLabel)
+                        if (item.localFilePath != null) put("localFilePath", item.localFilePath)
+                        if (item.previewImagePath != null) put("previewImagePath", item.previewImagePath)
+                        if (item.mediaStoreUri != null) put("mediaStoreUri", item.mediaStoreUri)
+                        put("queuedForGoogleDrive", item.queuedForGoogleDrive)
+                        put("uploadedToGoogleDrive", item.uploadedToGoogleDrive)
+                        put("queuedForLightroom", item.queuedForLightroom)
+                        put("uploadedToLightroom", item.uploadedToLightroom)
+                        put("hadGeotag", item.hadGeotag)
+                        put("curationFlag", item.curationFlag.name)
+                        put("pendingApprovalForCloud", item.pendingApprovalForCloud)
+                        if (item.latitude != null) put("latitude", item.latitude)
+                        if (item.longitude != null) put("longitude", item.longitude)
+                        if (item.altitude != null) put("altitude", item.altitude)
+                        if (item.errorMessage != null) put("errorMessage", item.errorMessage)
+                    })
+                }
+                val tmp = File(historyFile.parentFile, "${historyFile.name}.tmp")
+                tmp.writeText(arr.toString())
+                if (!tmp.renameTo(historyFile)) {
+                    historyFile.writeText(arr.toString())
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    private fun loadHistory(): List<TransferredItem> {
+        if (!historyFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(historyFile.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val format = runCatching { MediaFormat.valueOf(o.optString("format", "JPEG")) }.getOrDefault(MediaFormat.JPEG)
+                    val flag = runCatching { CurationFlag.valueOf(o.optString("curationFlag", "NONE")) }.getOrDefault(CurationFlag.NONE)
+                    add(
+                        TransferredItem(
+                            id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                            filename = o.getString("filename"),
+                            format = format,
+                            byteCount = o.optLong("byteCount", 0L),
+                            durationSeconds = o.optDouble("durationSeconds", 0.0),
+                            timestampMs = o.optLong("timestampMs", System.currentTimeMillis()),
+                            destinationLabel = o.optString("destinationLabel", "Galeria"),
+                            localFilePath = o.optString("localFilePath").ifBlank { null },
+                            previewImagePath = o.optString("previewImagePath").ifBlank { null },
+                            mediaStoreUri = o.optString("mediaStoreUri").ifBlank { null },
+                            queuedForGoogleDrive = o.optBoolean("queuedForGoogleDrive", false),
+                            uploadedToGoogleDrive = o.optBoolean("uploadedToGoogleDrive", false),
+                            queuedForLightroom = o.optBoolean("queuedForLightroom", false),
+                            uploadedToLightroom = o.optBoolean("uploadedToLightroom", false),
+                            hadGeotag = o.optBoolean("hadGeotag", false),
+                            curationFlag = flag,
+                            pendingApprovalForCloud = o.optBoolean("pendingApprovalForCloud", false),
+                            latitude = if (o.has("latitude") && !o.isNull("latitude")) o.optDouble("latitude") else null,
+                            longitude = if (o.has("longitude") && !o.isNull("longitude")) o.optDouble("longitude") else null,
+                            altitude = if (o.has("altitude") && !o.isNull("altitude")) o.optDouble("altitude") else null,
+                            errorMessage = o.optString("errorMessage").ifBlank { null }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun appendLog(message: String) {

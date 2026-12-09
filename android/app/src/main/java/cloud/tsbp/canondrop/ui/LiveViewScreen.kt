@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -147,7 +148,7 @@ private fun DisconnectedCcapiSetup(
             border = BorderStroke(1.dp, CanonRed.copy(alpha = 0.4f))
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Monitor em Tempo Real na tela de 14.6\"", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Monitor em Tempo Real (Live View)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(
                     "Conecta na API oficial (CCAPI) de câmeras Canon EOS para Live View fluido, Touch AF com dedo ou S Pen, disparo remoto, Live no YouTube e controles de Tv / Av / ISO / EV.",
                     fontSize = 13.sp,
@@ -396,7 +397,9 @@ private fun ConnectedLiveViewMonitor(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 280.dp)
                     .background(StudioCard)
+                    .verticalScroll(rememberScrollState())
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {

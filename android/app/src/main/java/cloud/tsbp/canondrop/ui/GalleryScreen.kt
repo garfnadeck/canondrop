@@ -162,6 +162,7 @@ fun GalleryScreen(repository: TransferRepository) {
     }
 
     val favCount = remember(uiState.items) { uiState.items.count { it.curationFlag == CurationFlag.FAVORITE } }
+    val favFiles = remember(uiState.items) { repository.shareableFavoriteFiles() }
     val rawFiles = remember(uiState.items) { repository.shareableLocalRawFiles() }
 
     Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
@@ -171,20 +172,31 @@ fun GalleryScreen(repository: TransferRepository) {
         ) {
             Text(
                 "Recebidas (${uiState.items.size})",
-                fontSize = 24.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
+            if (favFiles.isNotEmpty()) {
+                Button(
+                    onClick = { shareFiles(context, favFiles) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC107), contentColor = Color.Black)
+                ) {
+                    Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("${favFiles.size}", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             if (rawFiles.isNotEmpty()) {
                 Button(
                     onClick = { shareFiles(context, rawFiles) },
                     colors = ButtonDefaults.buttonColors(containerColor = CanonRed)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Enviar ${rawFiles.size} RAW")
+                    Spacer(Modifier.width(4.dp))
+                    Text("${rawFiles.size} RAW")
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             }
             if (uiState.items.isNotEmpty()) {
                 OutlinedButton(onClick = { repository.clearHistory() }) {
@@ -227,7 +239,7 @@ fun GalleryScreen(repository: TransferRepository) {
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 180.dp),
+                columns = GridCells.Adaptive(minSize = 148.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)

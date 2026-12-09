@@ -31,6 +31,7 @@ final class TransferManager {
     let otaUpdater = OTAUpdateManager()
 
     private var ftpServer: FTPServer!
+    private let historyFileURL: URL
 
     var isServerRunning = false
     var serverError: String?
@@ -50,6 +51,10 @@ final class TransferManager {
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
         let stagingDir = caches.appendingPathComponent("FTPStaging", isDirectory: true)
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let historyDir = appSupport.appendingPathComponent("CanonDrop", isDirectory: true)
+        try? FileManager.default.createDirectory(at: historyDir, withIntermediateDirectories: true)
+        self.historyFileURL = historyDir.appendingPathComponent("session_history.json")
 
         self.driveSync = GoogleDriveSyncManager(settings: settings, networkMonitor: networkMonitor)
         self.lightroomSync = LightroomSyncManager(settings: settings, networkMonitor: networkMonitor)
@@ -71,6 +76,7 @@ final class TransferManager {
         )
 
         setupCallbacks()
+        loadHistory()
         photosPermissionStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         networkMonitor.start()
 
@@ -141,6 +147,7 @@ final class TransferManager {
                 guard let self else { return }
                 if let idx = self.transferredItems.firstIndex(where: { $0.filename == filename && $0.queuedForGoogleDrive && !$0.uploadedToGoogleDrive }) {
                     self.transferredItems[idx].uploadedToGoogleDrive = true
+                    self.saveHistory()
                 }
             }
         }
@@ -150,6 +157,7 @@ final class TransferManager {
                 guard let self else { return }
                 if let idx = self.transferredItems.firstIndex(where: { $0.filename == filename && $0.queuedForLightroom && !$0.uploadedToLightroom }) {
                     self.transferredItems[idx].uploadedToLightroom = true
+                    self.saveHistory()
                 }
             }
         }
@@ -292,6 +300,12 @@ final class TransferManager {
     func clearHistory() {
         transferredItems.removeAll()
         totalBytesTransferred = 0
+        try? FileManager.default.removeItem(at: historyFileURL)
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let thumbsDir = appSupport.appendingPathComponent("CanonDrop/Thumbnails", isDirectory: true)
+        if let files = try? FileManager.default.contentsOfDirectory(at: thumbsDir, includingPropertiesForKeys: nil) {
+            for f in files { try? FileManager.default.removeItem(at: f) }
+        }
     }
 
     func clearLogs() {
@@ -306,6 +320,41 @@ final class TransferManager {
             }
         }
         return urls
+    }
+
+    func shareableFavoriteURLs() -> [URL] {
+        var urls: [URL] = []
+        for item in transferredItems where item.curationFlag == .favorite {
+            if let url = item.savedFileURL, FileManager.default.fileExists(atPath: url.path) {
+                urls.append(url)
+            } else if let thumb = item.thumbnailPath, FileManager.default.fileExists(atPath: thumb) {
+                urls.append(URL(fileURLWithPath: thumb))
+            }
+        }
+        return urls
+    }
+
+    private func saveHistory() {
+        let snapshot = Array(transferredItems.prefix(500))
+        let targetURL = historyFileURL
+        Task.detached(priority: .utility) {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            if let data = try? encoder.encode(snapshot) {
+                try? data.write(to: targetURL, options: .atomic)
+            }
+        }
+    }
+
+    private func loadHistory() {
+        guard FileManager.default.fileExists(atPath: historyFileURL.path),
+              let data = try? Data(contentsOf: historyFileURL) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let items = try? decoder.decode([TransferredMediaItem].self, from: data) {
+            transferredItems = items
+            totalBytesTransferred = items.reduce(0) { $0 + $1.byteCount }
+        }
     }
 
     func setCurationFlag(itemID: UUID, flag: CurationFlag) {
@@ -356,6 +405,7 @@ final class TransferManager {
                 appendLog("★ Aprovada \(current.filename) → enviada para \(transferredItems[idx].savedDestinationLabel)")
             }
         }
+        saveHistory()
     }
 
     // MARK: - File Import Pipeline
@@ -394,7 +444,11 @@ final class TransferManager {
         )
 
         transferredItems.insert(item, at: 0)
-        totalBytesTransferred += completed.byteCount
+        if transferredItems.count > 500 {
+            transferredItems.removeLast(transferredItems.count - 500)
+        }
+        totalBytesTransferred += item.byteCount
+        saveHistory()
 
         if let err = item.errorMessage {
             appendLog("Aviso ao importar \(item.filename): \(err)")

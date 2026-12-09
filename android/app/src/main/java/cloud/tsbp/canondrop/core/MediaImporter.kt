@@ -83,7 +83,7 @@ data class TransferredItem(
 }
 
 class MediaImporter(private val context: Context) {
-    private val thumbDir = File(context.cacheDir, "Thumbnails").apply { mkdirs() }
+    private val thumbDir = File(context.filesDir, "Thumbnails").apply { mkdirs() }
     private val localMediaDir = File(context.filesDir, "CanonR5II").apply { mkdirs() }
 
     suspend fun importFile(

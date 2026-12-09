@@ -36,8 +36,8 @@ enum CurationFlag: String, Codable, Hashable {
     case rejected
 }
 
-struct TransferredMediaItem: Identifiable, Hashable {
-    let id = UUID()
+struct TransferredMediaItem: Identifiable, Hashable, Codable {
+    var id: UUID = UUID()
     let filename: String
     let format: MediaFormat
     let byteCount: UInt64
@@ -74,8 +74,8 @@ final class PhotoImporter {
     private let documentsDirectory: URL
 
     init() {
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        self.thumbnailDirectory = caches.appendingPathComponent("Thumbnails", isDirectory: true)
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        self.thumbnailDirectory = appSupport.appendingPathComponent("CanonDrop/Thumbnails", isDirectory: true)
         self.documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: thumbnailDirectory, withIntermediateDirectories: true)
     }

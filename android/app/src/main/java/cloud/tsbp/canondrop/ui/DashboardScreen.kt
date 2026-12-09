@@ -727,7 +727,7 @@ private fun TetherPreviewCard(
         if (item == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Tether Instantâneo (14.6\" AMOLED)", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text("Tether Instantâneo", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     Text("Cada foto tirada na sua câmera Canon aparecerá grande aqui na hora.", fontSize = 13.sp, color = Color(0xFF8E8E98))
                 }
             }

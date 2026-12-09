@@ -58,8 +58,8 @@ android {
         applicationId = "cloud.tsbp.canondrop"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.3.1"
+        versionCode = 20
+        versionName = "1.4.0"
         buildConfigField("String", "OAUTH_CONFIG_BLOB", "\"${buildObfuscatedOAuthBlob()}\"")
         manifestPlaceholders["adobeRedirectScheme"] = resolveAdobeRedirectScheme()
     }

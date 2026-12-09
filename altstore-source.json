@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.4.0",
+          "buildVersion": "19",
+          "date": "2026-12-08T22:13:00-03:00",
+          "localizedDescription": "• Histórico persistente da Galeria e Curadoria (★ / ✕) em disco (iOS + Android): ao fechar e reabrir o app, todas as fotos recebidas, estrelas, rejeições, miniaturas e status de nuvem continuam intactos (até 500 itens)\n• Novo botão de compartilhamento rápido apenas das ★ Favoritas na Galeria\n• Suporte universal nativo para todas as telas: todos os iPhones e iPads (iOS) + celulares Android compactos e grandes (Galaxy S25 / S25+ / S25 Ultra) e Tablets (Tab S9 Ultra)",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.4.0/CanonDrop-v1.4.0-iOS.ipa",
+          "size": 2544239,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.3.1",
           "buildVersion": "18",
           "date": "2026-12-08T14:50:00-03:00",

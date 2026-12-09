@@ -15,11 +15,10 @@ struct GalleryView: View {
     @State private var selectedItemID: UUID?
     @State private var activeFilter: GalleryFilter = .all
     @State private var showBatchShare = false
+    @State private var showFavoriteShare = false
 
     private let columns = [
-        GridItem(.flexible(), spacing: 6),
-        GridItem(.flexible(), spacing: 6),
-        GridItem(.flexible(), spacing: 6)
+        GridItem(.adaptive(minimum: 112), spacing: 6)
     ]
 
     private var filteredItems: [TransferredMediaItem] {
@@ -144,13 +143,24 @@ struct GalleryView: View {
             .background(manager.settings.appTheme.background)
             .navigationTitle("Recebidas (\(manager.transferredItems.count))")
             .toolbar {
+                let favURLs = manager.shareableFavoriteURLs()
                 let rawURLs = manager.shareableLocalRAWURLs()
-                if !rawURLs.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showBatchShare = true
-                        } label: {
-                            Label("Enviar \(rawURLs.count) RAW", systemImage: "square.and.arrow.up")
+                if !favURLs.isEmpty || !rawURLs.isEmpty {
+                    ToolbarItemGroup(placement: .topBarLeading) {
+                        if !favURLs.isEmpty {
+                            Button {
+                                showFavoriteShare = true
+                            } label: {
+                                Label("★ \(favURLs.count)", systemImage: "star.fill")
+                                    .foregroundStyle(.yellow)
+                            }
+                        }
+                        if !rawURLs.isEmpty {
+                            Button {
+                                showBatchShare = true
+                            } label: {
+                                Label("\(rawURLs.count) RAW", systemImage: "square.and.arrow.up")
+                            }
                         }
                     }
                 }
@@ -164,6 +174,9 @@ struct GalleryView: View {
             }
             .sheet(isPresented: $showBatchShare) {
                 ActivityShareSheet(items: manager.shareableLocalRAWURLs())
+            }
+            .sheet(isPresented: $showFavoriteShare) {
+                ActivityShareSheet(items: manager.shareableFavoriteURLs())
             }
             .sheet(isPresented: Binding(
                 get: { selectedItemID != nil },
