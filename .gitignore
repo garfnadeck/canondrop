@@ -35,3 +35,6 @@ oauth_config.dat
 # Python cache
 __pycache__/
 *.pyc
+
+# Local marketing / social screenshots
+Screenshots/
