@@ -74,7 +74,8 @@ data class LightroomSyncState(
     val completedRecords: List<LightroomCompletedRecord> = emptyList(),
     val availableAlbums: List<LightroomAlbum> = emptyList(),
     val isLoadingAlbums: Boolean = false,
-    val albumsError: String? = null
+    val albumsError: String? = null,
+    val lastAlbumsSyncMs: Long? = null
 )
 
 class LightroomSyncManager(
@@ -97,6 +98,7 @@ class LightroomSyncManager(
     @Volatile private var pendingCodeVerifier: String? = null
     @Volatile private var pendingClientId: String? = null
     @Volatile private var uploadJob: Job? = null
+    @Volatile private var fetchAlbumsJob: Job? = null
     @Volatile private var cachedAlbumId: String? = null
     @Volatile private var cachedAlbumName: String? = null
 
@@ -215,6 +217,8 @@ class LightroomSyncManager(
     fun signOut() {
         uploadJob?.cancel()
         uploadJob = null
+        fetchAlbumsJob?.cancel()
+        fetchAlbumsJob = null
         cachedAlbumId = null
         cachedAlbumName = null
         prefs.edit().clear().apply()
@@ -230,7 +234,8 @@ class LightroomSyncManager(
                 activeProgress = 0f,
                 availableAlbums = emptyList(),
                 isLoadingAlbums = false,
-                albumsError = null
+                albumsError = null,
+                lastAlbumsSyncMs = null
             )
         }
         onLog("Adobe Lightroom desconectado.")
@@ -251,11 +256,11 @@ class LightroomSyncManager(
         requestToken(params)
     }
 
-    private fun validAccessToken(): String {
+    private fun validAccessToken(forceRefresh: Boolean = false): String {
         val nowSec = System.currentTimeMillis() / 1000L
         val existing = prefs.getString("access_token", null)
         val expiry = prefs.getLong("token_expiry", 0L)
-        if (!existing.isNullOrBlank() && expiry > nowSec + 60L) {
+        if (!forceRefresh && !existing.isNullOrBlank() && expiry > nowSec + 60L) {
             return existing
         }
 
@@ -334,10 +339,13 @@ class LightroomSyncManager(
     ): Pair<Int, String> {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            useCaches = false
             connectTimeout = 25_000
             readTimeout = 60_000
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("X-API-Key", apiKey)
+            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+            setRequestProperty("Pragma", "no-cache")
             if (jsonBody != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
@@ -718,12 +726,17 @@ class LightroomSyncManager(
         onProgress(1f)
     }
 
+    private class UnauthorizedAlbumsException : Exception()
+
     fun fetchAlbums() {
         if (!_state.value.isSignedIn) return
-        scope.launch {
+        fetchAlbumsJob?.cancel()
+        val job = scope.launch {
             _state.update { it.copy(isLoadingAlbums = true, albumsError = null) }
-            runCatching {
-                val token = validAccessToken()
+            cachedAlbumId = null
+            cachedAlbumName = null
+            val result = runCatching {
+                var token = validAccessToken()
                 val apiKey = settings.current.effectiveAdobeClientId
                 var cid = prefs.getString("catalog_id", null)
                 if (cid.isNullOrBlank()) {
@@ -732,45 +745,83 @@ class LightroomSyncManager(
                         ?: throw IllegalStateException("Catálogo Lightroom indisponível.")
                 }
 
-                val collected = mutableListOf<LightroomAlbum>()
-                var nextUrl: String? = "https://lr.adobe.io/v2/catalogs/$cid/albums?subtype=collection&limit=100"
-                var pages = 0
-
-                while (nextUrl != null && pages < 4) {
-                    pages++
-                    val (code, body) = httpJsonRequest("GET", nextUrl, token, apiKey)
-                    if (code !in 200..299) {
-                        throw IllegalStateException("Erro ao buscar álbuns HTTP $code: ${body.take(100)}")
-                    }
-                    val json = parseLightroomJson(body)
-                    val resources = json.optJSONArray("resources")
-                    if (resources != null) {
-                        for (i in 0 until resources.length()) {
-                            val item = resources.optJSONObject(i) ?: continue
-                            val id = item.optString("id", "").trim()
-                            val name = item.optJSONObject("payload")?.optString("name", "")?.trim().orEmpty()
-                            val subtype = item.optString("subtype", "collection")
-                            if (id.isNotEmpty() && name.isNotEmpty()) {
-                                collected.add(LightroomAlbum(id = id, name = name, subtype = subtype))
-                            }
-                        }
-                    }
-                    val nextHref = json.optJSONObject("links")?.optJSONObject("next")?.optString("href", "")?.trim().orEmpty()
-                    nextUrl = if (nextHref.isNotEmpty()) {
-                        val base = json.optString("base", "https://lr.adobe.io/v2/")
-                        if (nextHref.startsWith("http")) nextHref else "$base$nextHref"
-                    } else null
+                try {
+                    fetchAllAlbumsOnce(cid, token, apiKey)
+                } catch (_: UnauthorizedAlbumsException) {
+                    // Token may have been revoked or expired early — force-refresh and retry once
+                    token = validAccessToken(forceRefresh = true)
+                    fetchAllAlbumsOnce(cid, token, apiKey)
                 }
+            }
 
-                collected.distinctBy { it.id }.sortedBy { it.name.lowercase(Locale.getDefault()) }
-            }.onSuccess { albums ->
-                _state.update { it.copy(availableAlbums = albums, isLoadingAlbums = false, albumsError = null) }
-                onLog("Lightroom: ${albums.size} álbum(ns) carregado(s)")
+            result.onSuccess { albums ->
+                _state.update {
+                    it.copy(
+                        availableAlbums = albums,
+                        isLoadingAlbums = false,
+                        albumsError = null,
+                        lastAlbumsSyncMs = System.currentTimeMillis()
+                    )
+                }
+                onLog("Lightroom: ${albums.size} álbum(ns) sincronizado(s)")
             }.onFailure { err ->
-                _state.update { it.copy(isLoadingAlbums = false, albumsError = err.message ?: "Erro ao listar álbuns") }
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                _state.update {
+                    it.copy(
+                        isLoadingAlbums = false,
+                        albumsError = err.message ?: "Erro ao listar álbuns"
+                    )
+                }
                 onLog("Lightroom erro ao listar álbuns: ${err.message}")
             }
         }
+        fetchAlbumsJob = job
+    }
+
+    private fun fetchAllAlbumsOnce(cid: String, token: String, apiKey: String): List<LightroomAlbum> {
+        val collected = mutableListOf<LightroomAlbum>()
+        val visitedUrls = mutableSetOf<String>()
+        var nextUrl: String? = "https://lr.adobe.io/v2/catalogs/$cid/albums?subtype=collection&limit=100"
+        var pages = 0
+
+        while (nextUrl != null && pages < 20) {
+            if (!visitedUrls.add(nextUrl)) break
+            pages++
+            val (code, body) = httpJsonRequest("GET", nextUrl, token, apiKey)
+            if (code == 401) throw UnauthorizedAlbumsException()
+            if (code !in 200..299) {
+                throw IllegalStateException("Erro ao buscar álbuns HTTP $code: ${body.take(100)}")
+            }
+            val json = parseLightroomJson(body)
+            val resources = json.optJSONArray("resources")
+            if (resources != null) {
+                for (i in 0 until resources.length()) {
+                    val item = resources.optJSONObject(i) ?: continue
+                    if (item.optBoolean("deleted", false)) continue
+                    val payload = item.optJSONObject("payload") ?: continue
+                    if (payload.optBoolean("deleted", false)) continue
+                    val id = item.optString("id", "").trim()
+                    val name = payload.optString("name", "").trim()
+                    val subtype = item.optString("subtype", "collection")
+                    if (id.isNotEmpty() && name.isNotEmpty()) {
+                        collected.add(LightroomAlbum(id = id, name = name, subtype = subtype))
+                    }
+                }
+            }
+            val nextHref = json.optJSONObject("links")?.optJSONObject("next")?.optString("href", "")?.trim().orEmpty()
+            nextUrl = if (nextHref.isNotEmpty()) {
+                val base = json.optString("base", "https://lr.adobe.io/v2/catalogs/$cid/")
+                if (nextHref.startsWith("http")) {
+                    nextHref
+                } else {
+                    runCatching { URL(URL(base), nextHref).toString() }.getOrElse {
+                        if (base.endsWith("/")) "$base$nextHref" else "$base/$nextHref"
+                    }
+                }
+            } else null
+        }
+
+        return collected.distinctBy { it.id }.sortedBy { it.name.lowercase(Locale.getDefault()) }
     }
 
     private fun ensureAlbum(catalogId: String, albumName: String, token: String, apiKey: String): String? {

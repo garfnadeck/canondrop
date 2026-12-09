@@ -102,7 +102,6 @@ struct DashboardView: View {
                     let albumLabel = albumName.isEmpty ? "Todas as Fotos" : albumName
                     Button {
                         showLightroomAlbumPicker = true
-                        Task { await manager.lightroomSync.fetchAlbums() }
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "folder.fill")

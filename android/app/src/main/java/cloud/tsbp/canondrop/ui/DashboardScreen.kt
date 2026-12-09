@@ -140,7 +140,6 @@ fun DashboardScreen(
                     driveState = driveState,
                     lrState = lrState,
                     onPickLightroomAlbum = {
-                        repository.lightroomSync.fetchAlbums()
                         showLrAlbumPicker = true
                     },
                     onOpenSettings = { onNavigate(AppTab.SETTINGS) }
@@ -192,7 +191,6 @@ fun DashboardScreen(
                 driveState = driveState,
                 lrState = lrState,
                 onPickLightroomAlbum = {
-                    repository.lightroomSync.fetchAlbums()
                     showLrAlbumPicker = true
                 },
                 onOpenSettings = { onNavigate(AppTab.SETTINGS) }

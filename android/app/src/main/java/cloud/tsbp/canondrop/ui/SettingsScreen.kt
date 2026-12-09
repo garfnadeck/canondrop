@@ -67,6 +67,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.tsbp.canondrop.core.FtpServer
 import cloud.tsbp.canondrop.core.OtaUpdateManager
@@ -857,7 +861,6 @@ fun SettingsScreen(repository: TransferRepository) {
                                 onClick = {
                                     lrAlbumSearch = ""
                                     showLrAlbumPicker = true
-                                    repository.lightroomSync.fetchAlbums()
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1225,8 +1228,31 @@ internal fun LightroomAlbumPickerDialog(
     val uiState by repository.uiState.collectAsStateWithLifecycle()
     val lrState by repository.lightroomSync.state.collectAsStateWithLifecycle()
     val palette = LocalStudioPalette.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val s = uiState.settings
     var lrAlbumSearch by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        repository.lightroomSync.fetchAlbums()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        var didPause = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> didPause = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (didPause) {
+                        didPause = false
+                        repository.lightroomSync.fetchAlbums()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val query = lrAlbumSearch.trim()
     val filteredAlbums = if (query.isEmpty()) lrState.availableAlbums
@@ -1238,7 +1264,11 @@ internal fun LightroomAlbumPickerDialog(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("Escolher Álbum Lightroom", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { repository.lightroomSync.fetchAlbums() }, enabled = !lrState.isLoadingAlbums) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Atualizar álbuns")
+                    if (lrState.isLoadingAlbums) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar álbuns")
+                    }
                 }
             }
         },
@@ -1251,6 +1281,21 @@ internal fun LightroomAlbumPickerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (lrState.isLoadingAlbums) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Text("Sincronizando álbuns da nuvem Adobe...", fontSize = 11.sp, color = palette.textSecondary)
+                    }
+                }
+
+                if (lrState.albumsError != null) {
+                    Text(lrState.albumsError!!, fontSize = 12.sp, color = StatusOrange)
+                }
 
                 Column(
                     modifier = Modifier
@@ -1278,18 +1323,7 @@ internal fun LightroomAlbumPickerDialog(
                         }
                     }
 
-                    if (lrState.isLoadingAlbums && lrState.availableAlbums.isEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(12.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text("Carregando álbuns da nuvem Adobe...", fontSize = 12.sp, color = palette.textSecondary)
-                        }
-                    } else if (lrState.albumsError != null) {
-                        Text(lrState.albumsError!!, fontSize = 12.sp, color = StatusOrange)
-                    } else if (filteredAlbums.isEmpty()) {
+                    if (!lrState.isLoadingAlbums && lrState.albumsError == null && filteredAlbums.isEmpty()) {
                         Text(
                             if (query.isEmpty()) "Nenhum álbum encontrado. Crie um álbum no Lightroom e toque em Atualizar."
                             else "Nenhum álbum encontrado para \"$query\".",

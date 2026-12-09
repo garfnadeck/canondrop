@@ -49,6 +49,7 @@ final class LightroomSyncManager: NSObject {
     var availableAlbums: [LightroomAlbum] = []
     var isLoadingAlbums = false
     var albumsError: String?
+    var lastAlbumsSyncDate: Date?
     var isUploading = false
     var activeUploadFilename: String?
     var activeUploadProgress: Double = 0
@@ -60,8 +61,20 @@ final class LightroomSyncManager: NSObject {
 
     private var authSession: ASWebAuthenticationSession?
     private var uploadTask: Task<Void, Never>?
+    private var fetchAlbumsGeneration: Int = 0
     private var cachedAlbumId: String?
     private var cachedAlbumName: String?
+
+    @ObservationIgnored private let apiSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.urlCache = nil
+        cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        cfg.httpCookieStorage = nil
+        cfg.httpShouldSetCookies = false
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 60
+        return URLSession(configuration: cfg)
+    }()
 
     private var redirectURI: String { OAuthConfig.builtInAdobeRedirectURI }
     private var callbackScheme: String { OAuthConfig.builtInAdobeCallbackScheme }
@@ -206,6 +219,7 @@ final class LightroomSyncManager: NSObject {
         cachedAlbumName = nil
         availableAlbums = []
         albumsError = nil
+        lastAlbumsSyncDate = nil
         authError = nil
         onLog?("Adobe Lightroom desconectado.")
     }
@@ -225,9 +239,10 @@ final class LightroomSyncManager: NSObject {
         try await requestToken(params: params)
     }
 
-    private func validAccessToken() async throws -> String {
+    private func validAccessToken(forceRefresh: Bool = false) async throws -> String {
         let now = Date().timeIntervalSince1970
-        if let token = KeychainStore.load(forKey: kcAccessToken),
+        if !forceRefresh,
+           let token = KeychainStore.load(forKey: kcAccessToken),
            let expiryStr = KeychainStore.load(forKey: kcTokenExpiry),
            let expiry = Double(expiryStr),
            expiry > now + 60, !token.isEmpty {
@@ -259,17 +274,28 @@ final class LightroomSyncManager: NSObject {
         return fresh
     }
 
+    private static let formURLEncodedAllowed: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
+    private static func formURLEncode(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: formURLEncodedAllowed) ?? value
+    }
+
     private func requestToken(params: [String: String]) async throws {
         let url = URL(string: "https://ims-na1.adobelogin.com/ims/token/v3")!
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
         req.httpBody = params
-            .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0.value)" }
+            .map { "\(Self.formURLEncode($0.key))=\(Self.formURLEncode($0.value))" }
             .joined(separator: "&")
             .data(using: .utf8)
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await apiSession.data(for: req)
         let http = resp as? HTTPURLResponse
         guard let code = http?.statusCode, (200...299).contains(code) else {
             let body = String(data: data, encoding: .utf8) ?? ""
@@ -312,10 +338,12 @@ final class LightroomSyncManager: NSObject {
         let apiKey = settings.effectiveAdobeClientID
 
         // 1. Verify active Lightroom subscription
-        var accReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/account")!)
+        var accReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/account")!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         accReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         accReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
-        let (accData, accResp) = try await URLSession.shared.data(for: accReq)
+        accReq.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+        accReq.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        let (accData, accResp) = try await apiSession.data(for: accReq)
         if let http = accResp as? HTTPURLResponse, (200...299).contains(http.statusCode),
            let json = Self.parseLightroomJSON(accData) {
             let name = (json["full_name"] as? String) ?? (json["email"] as? String) ?? "Conta Adobe"
@@ -335,10 +363,12 @@ final class LightroomSyncManager: NSObject {
         }
 
         // 2. Fetch catalog ID
-        var catReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/catalog")!)
+        var catReq = URLRequest(url: URL(string: "https://lr.adobe.io/v2/catalog")!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         catReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         catReq.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
-        let (catData, catResp) = try await URLSession.shared.data(for: catReq)
+        catReq.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+        catReq.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        let (catData, catResp) = try await apiSession.data(for: catReq)
         guard let http = catResp as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let catJson = Self.parseLightroomJSON(catData),
               let cid = catJson["id"] as? String, !cid.isEmpty else {
@@ -654,68 +684,121 @@ final class LightroomSyncManager: NSObject {
         activeUploadProgress = 1.0
     }
 
+    private enum AlbumsFetchError: Error {
+        case unauthorized
+    }
+
     func fetchAlbums() async {
         guard isSignedIn else { return }
+        fetchAlbumsGeneration += 1
+        let gen = fetchAlbumsGeneration
         isLoadingAlbums = true
         albumsError = nil
-        defer { isLoadingAlbums = false }
+        cachedAlbumId = nil
+        cachedAlbumName = nil
+        defer {
+            if fetchAlbumsGeneration == gen {
+                isLoadingAlbums = false
+            }
+        }
 
         do {
-            let token = try await validAccessToken()
+            var token = try await validAccessToken()
             let apiKey = settings.effectiveAdobeClientID
             if catalogId == nil {
                 try await verifyAccountAndCatalog()
             }
             guard let cid = catalogId else {
-                albumsError = "Catálogo Lightroom indisponível."
+                if fetchAlbumsGeneration == gen {
+                    albumsError = "Catálogo Lightroom indisponível."
+                }
                 return
             }
 
-            var collected: [LightroomAlbum] = []
-            var nextPath: String? = "https://lr.adobe.io/v2/catalogs/\(cid)/albums?subtype=collection&limit=100"
-            var pages = 0
-
-            while let urlStr = nextPath, let url = URL(string: urlStr), pages < 4 {
-                pages += 1
-                var req = URLRequest(url: url)
-                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                req.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                guard let code = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(code) else {
-                    let body = String(data: data, encoding: .utf8) ?? ""
-                    albumsError = "Erro ao buscar álbuns HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0): \(body.prefix(100))"
-                    return
-                }
-                guard let json = Self.parseLightroomJSON(data) else { break }
-                if let resources = json["resources"] as? [[String: Any]] {
-                    for res in resources {
-                        if let id = res["id"] as? String,
-                           let payload = res["payload"] as? [String: Any],
-                           let name = payload["name"] as? String, !name.isEmpty {
-                            let subtype = (res["subtype"] as? String) ?? "collection"
-                            collected.append(LightroomAlbum(id: id, name: name, subtype: subtype))
-                        }
-                    }
-                }
-                if let links = json["links"] as? [String: Any],
-                   let next = links["next"] as? [String: Any],
-                   let href = next["href"] as? String, !href.isEmpty {
-                    let base = (json["base"] as? String) ?? "https://lr.adobe.io/v2/"
-                    nextPath = href.hasPrefix("http") ? href : (base + href)
-                } else {
-                    nextPath = nil
-                }
+            let unique: [LightroomAlbum]
+            do {
+                unique = try await performAlbumsFetch(catalogId: cid, token: token, apiKey: apiKey)
+            } catch AlbumsFetchError.unauthorized {
+                // Token may have been revoked or expired early — force-refresh and retry once
+                token = try await validAccessToken(forceRefresh: true)
+                unique = try await performAlbumsFetch(catalogId: cid, token: token, apiKey: apiKey)
             }
 
-            var seen = Set<String>()
-            let unique = collected.filter { seen.insert($0.id).inserted }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            guard fetchAlbumsGeneration == gen else { return }
             self.availableAlbums = unique
-            onLog?("Lightroom: \(unique.count) álbum(ns) carregado(s)")
+            self.lastAlbumsSyncDate = Date()
+            self.albumsError = nil
+            onLog?("Lightroom: \(unique.count) álbum(ns) sincronizado(s)")
         } catch {
+            guard fetchAlbumsGeneration == gen else { return }
             albumsError = error.localizedDescription
             onLog?("Lightroom erro ao listar álbuns: \(error.localizedDescription)")
         }
+    }
+
+    private func performAlbumsFetch(catalogId cid: String, token: String, apiKey: String) async throws -> [LightroomAlbum] {
+        var collected: [LightroomAlbum] = []
+        var visitedURLs = Set<String>()
+        var nextPath: String? = "https://lr.adobe.io/v2/catalogs/\(cid)/albums?subtype=collection&limit=100"
+        var pages = 0
+
+        while let urlStr = nextPath, let url = URL(string: urlStr), pages < 20 {
+            guard visitedURLs.insert(urlStr).inserted else { break }
+            pages += 1
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
+            req.httpMethod = "GET"
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+            req.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+            req.setValue("no-cache", forHTTPHeaderField: "Pragma")
+            URLCache.shared.removeCachedResponse(for: req)
+
+            let (data, resp) = try await apiSession.data(for: req)
+            let statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if statusCode == 401 {
+                throw AlbumsFetchError.unauthorized
+            }
+            guard (200...299).contains(statusCode) else {
+                let body = String(data: data, encoding: .utf8) ?? ""
+                throw NSError(domain: "Lightroom", code: statusCode, userInfo: [
+                    NSLocalizedDescriptionKey: "Erro ao buscar álbuns HTTP \(statusCode): \(body.prefix(100))"
+                ])
+            }
+            guard let json = Self.parseLightroomJSON(data) else { break }
+            if let resources = json["resources"] as? [[String: Any]] {
+                for res in resources {
+                    if (res["deleted"] as? Bool) == true { continue }
+                    guard let id = res["id"] as? String, !id.isEmpty,
+                          let payload = res["payload"] as? [String: Any],
+                          (payload["deleted"] as? Bool) != true,
+                          let name = (payload["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !name.isEmpty else { continue }
+                    let subtype = (res["subtype"] as? String) ?? "collection"
+                    collected.append(LightroomAlbum(id: id, name: name, subtype: subtype))
+                }
+            }
+            if let links = json["links"] as? [String: Any],
+               let next = links["next"] as? [String: Any],
+               let href = (next["href"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !href.isEmpty {
+                let baseStr = (json["base"] as? String) ?? "https://lr.adobe.io/v2/catalogs/\(cid)/"
+                if href.hasPrefix("http") {
+                    nextPath = href
+                } else if let baseURL = URL(string: baseStr),
+                          let resolved = URL(string: href, relativeTo: baseURL)?.absoluteURL {
+                    nextPath = resolved.absoluteString
+                } else {
+                    nextPath = baseStr.hasSuffix("/") ? (baseStr + href) : (baseStr + "/" + href)
+                }
+            } else {
+                nextPath = nil
+            }
+        }
+
+        var seen = Set<String>()
+        return collected
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private func ensureAlbum(catalogId: String, name: String, token: String, apiKey: String) async throws -> String {

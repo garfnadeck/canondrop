@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.4.1",
+          "buildVersion": "20",
+          "date": "2026-12-08T23:00:00-03:00",
+          "localizedDescription": "• Corrigida sincronização de novos álbuns do Adobe Lightroom (iOS + Android): desativado cache HTTP persistente (URLSession efêmera no iOS + no-cache no Android) para sempre recuperar álbuns recém-criados\n• Atualização automática da lista toda vez que abrir o seletor de álbum, ao voltar do app Adobe Lightroom para o CanonDrop e por pull-to-refresh no iOS\n• Renovação automática do token Adobe em caso de HTTP 401 (com codificação form-urlencoded segura para refresh_token no iOS) e paginação completa de até 2.000 álbuns",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.4.1/CanonDrop-v1.4.1-iOS.ipa",
+          "size": 2552741,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.0",
           "buildVersion": "19",
           "date": "2026-12-08T22:13:00-03:00",

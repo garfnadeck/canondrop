@@ -631,7 +631,6 @@ struct SettingsView: View {
                     Button {
                         albumSearchText = ""
                         showLightroomAlbumPicker = true
-                        Task { await lr.fetchAlbums() }
                     } label: {
                         HStack {
                             Label("Escolher Álbum do Lightroom", systemImage: "folder.badge.gearshape")
@@ -1062,6 +1061,7 @@ struct SettingsView: View {
 struct LightroomAlbumPickerSheet: View {
     @Environment(TransferManager.self) private var manager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var albumSearchText = ""
 
     var body: some View {
@@ -1093,18 +1093,28 @@ struct LightroomAlbumPickerSheet: View {
                 }
 
                 Section {
-                    if lr.isLoadingAlbums && lr.availableAlbums.isEmpty {
+                    if lr.isLoadingAlbums {
                         HStack(spacing: 10) {
                             ProgressView()
-                            Text("Carregando álbuns da nuvem Adobe...")
+                            Text("Sincronizando álbuns da nuvem Adobe...")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                    } else if let err = lr.albumsError {
-                        Text(err)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    } else if filtered.isEmpty {
+                    }
+
+                    if let err = lr.albumsError {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(err)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Button("Tentar novamente") {
+                                Task { await lr.fetchAlbums() }
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+
+                    if !lr.isLoadingAlbums && lr.albumsError == nil && filtered.isEmpty {
                         Text(query.isEmpty
                              ? "Nenhum álbum encontrado. Crie um álbum no app Adobe Lightroom e toque em Atualizar."
                              : "Nenhum álbum encontrado para \"\(query)\".")
@@ -1132,8 +1142,19 @@ struct LightroomAlbumPickerSheet: View {
                         }
                     }
                 } header: {
-                    Text("Seus Álbuns no Lightroom Cloud (\(filtered.count))")
+                    HStack {
+                        Text("Seus Álbuns no Lightroom Cloud (\(filtered.count))")
+                        Spacer()
+                        if let syncDate = lr.lastAlbumsSyncDate, !lr.isLoadingAlbums {
+                            Text(syncDate.formatted(date: .omitted, time: .shortened))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
+            }
+            .refreshable {
+                await lr.fetchAlbums()
             }
             .searchable(text: $albumSearchText, prompt: "Filtrar álbuns (ex.: casamento)")
             .navigationTitle("Escolher Álbum")
@@ -1146,14 +1167,21 @@ struct LightroomAlbumPickerSheet: View {
                     Button {
                         Task { await lr.fetchAlbums() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        if lr.isLoadingAlbums {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
                     .disabled(lr.isLoadingAlbums)
                 }
             }
             .task {
-                if lr.availableAlbums.isEmpty {
-                    await lr.fetchAlbums()
+                await lr.fetchAlbums()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await lr.fetchAlbums() }
                 }
             }
         }
