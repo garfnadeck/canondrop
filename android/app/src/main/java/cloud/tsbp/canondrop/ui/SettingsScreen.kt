@@ -28,12 +28,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -42,12 +45,17 @@ import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,7 +122,8 @@ private enum class SettingsTab(val label: String, val icon: ImageVector) {
     DRIVE("Drive", Icons.Default.CloudUpload),
     LIGHTROOM("Lightroom", Icons.Default.AutoAwesome),
     THEME("Tema", Icons.Default.Palette),
-    OTA("OTA", Icons.Default.SystemUpdate)
+    OTA("OTA", Icons.Default.SystemUpdate),
+    ABOUT("Sobre", Icons.Default.Person)
 }
 
 @Composable
@@ -1206,6 +1215,146 @@ fun SettingsScreen(repository: TransferRepository) {
                         }
                     }
                 }
+
+                SettingsTab.ABOUT -> {
+                    val openExternalUrl: (String) -> Unit = { url ->
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    }
+
+                    // Creator Hero Card
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = StudioCard),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, StudioBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(56.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = palette.accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.5.dp, palette.accent.copy(alpha = 0.48f))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            "TSBP",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = palette.accent
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("Thiago (@TSBP)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = palette.accent.copy(alpha = 0.18f)
+                                        ) {
+                                            Text(
+                                                "v${otaState.currentVersion}",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = palette.accent,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "Fotógrafo & Desenvolvedor • Criador do CanonDrop",
+                                        fontSize = 12.sp,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
+                            Text(
+                                "CanonDrop nasceu na prática de campo para conectar câmeras Canon EOS sem fio ao iPhone, iPad e Android — com Live View, cRAW com GPS no Adobe Lightroom Cloud e Google Drive.",
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    }
+
+                    SettingsSection("Sites & Portfólio") {
+                        AboutLinkRow(
+                            icon = Icons.Default.PhotoLibrary,
+                            tint = palette.accent,
+                            title = "Photo Blog",
+                            subtitle = "photo-blog.tsbp.cloud",
+                            onClick = { openExternalUrl("https://photo-blog.tsbp.cloud") }
+                        )
+                        AboutLinkRow(
+                            icon = Icons.Default.Camera,
+                            tint = StatusCyan,
+                            title = "Lens",
+                            subtitle = "lens.tsbp.cloud",
+                            onClick = { openExternalUrl("https://lens.tsbp.cloud") }
+                        )
+                        AboutLinkRow(
+                            icon = Icons.Default.Code,
+                            tint = StatusGreen,
+                            title = "Dev",
+                            subtitle = "dev.tsbp.cloud",
+                            onClick = { openExternalUrl("https://dev.tsbp.cloud") }
+                        )
+                    }
+
+                    SettingsSection("Redes & Código") {
+                        AboutLinkRow(
+                            icon = Icons.Default.Terminal,
+                            tint = palette.textPrimary,
+                            title = "GitHub",
+                            subtitle = "github.com/garfnadeck",
+                            onClick = { openExternalUrl("https://github.com/garfnadeck") }
+                        )
+                        AboutLinkRow(
+                            icon = Icons.Default.CameraAlt,
+                            tint = Color(0xFFE1306C),
+                            title = "Instagram — Fotografia",
+                            subtitle = "@tsbp.raw",
+                            onClick = { openExternalUrl("https://www.instagram.com/tsbp.raw") }
+                        )
+                        AboutLinkRow(
+                            icon = Icons.Default.AlternateEmail,
+                            tint = StatusOrange,
+                            title = "Instagram — Pessoal",
+                            subtitle = "@garfnadeck",
+                            onClick = { openExternalUrl("https://www.instagram.com/garfnadeck") }
+                        )
+                        AboutLinkRow(
+                            icon = Icons.Default.Work,
+                            tint = Color(0xFF0A66C2),
+                            title = "LinkedIn",
+                            subtitle = "linkedin.com/in/tsbp",
+                            onClick = { openExternalUrl("https://www.linkedin.com/in/tsbp") }
+                        )
+                    }
+
+                    SettingsSection("Projeto") {
+                        AboutLinkRow(
+                            icon = Icons.Default.AutoAwesome,
+                            tint = palette.accent,
+                            title = "CanonDrop no GitHub",
+                            subtitle = "github.com/garfnadeck/canondrop",
+                            onClick = { openExternalUrl("https://github.com/garfnadeck/canondrop") }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1432,5 +1581,46 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val palette = LocalStudioPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioCardElevated)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = palette.textSecondary, maxLines = 1)
+        }
+        Icon(
+            Icons.Default.OpenInNew,
+            contentDescription = "Abrir link",
+            tint = palette.textSecondary,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }

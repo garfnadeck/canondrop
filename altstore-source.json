@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.4.2",
+          "buildVersion": "21",
+          "date": "2026-12-08T23:05:00-03:00",
+          "localizedDescription": "• Assinatura \"BY @TSBP\" adicionada à Splash Screen Editorial Minimal (iOS + Android)\n• Nova aba Ajustes → Sobre com apresentação do criador (@TSBP) e links clicáveis para Photo Blog, Lens, Dev, GitHub, Instagram (@tsbp.raw e @garfnadeck), LinkedIn e repositório do CanonDrop",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.4.2/CanonDrop-v1.4.2-iOS.ipa",
+          "size": 2582018,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.1",
           "buildVersion": "20",
           "date": "2026-12-08T23:00:00-03:00",

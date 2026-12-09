@@ -106,10 +106,17 @@ struct SplashScreenView: View {
                     }
                     .frame(width: 148, height: 2.5)
 
-                    Text("v\(appVersion) • CCAPI & LIGHTROOM")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .tracking(1.4)
-                        .foregroundStyle(theme.secondaryText.opacity(0.75))
+                    VStack(spacing: 5) {
+                        Text("v\(appVersion) • CCAPI & LIGHTROOM")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .tracking(1.4)
+                            .foregroundStyle(theme.secondaryText.opacity(0.75))
+
+                        Text("BY @TSBP")
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .tracking(2.8)
+                            .foregroundStyle(theme.primaryText.opacity(0.72))
+                    }
                 }
                 .padding(.bottom, 44)
             }

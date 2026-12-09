@@ -191,14 +191,27 @@ fun SplashScreenOverlay(onFinished: () -> Unit) {
                         .background(CanonRed)
                 )
             }
-            Text(
-                text = "v${BuildConfig.VERSION_NAME} • CCAPI & LIGHTROOM",
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 1.2.sp,
-                color = palette.textSecondary.copy(alpha = 0.78f)
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME} • CCAPI & LIGHTROOM",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.2.sp,
+                    color = palette.textSecondary.copy(alpha = 0.78f)
+                )
+                Text(
+                    text = "BY @TSBP",
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.8.sp,
+                    color = palette.textPrimary.copy(alpha = 0.74f)
+                )
+            }
         }
     }
 }

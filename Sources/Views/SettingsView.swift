@@ -7,6 +7,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
     case lightroom = "Lightroom"
     case theme = "Tema"
     case ota = "OTA"
+    case about = "Sobre"
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         case .lightroom: return "sparkles"
         case .theme: return "paintpalette.fill"
         case .ota: return "arrow.down.circle.fill"
+        case .about: return "person.crop.circle.fill"
         }
     }
 }
@@ -92,6 +94,8 @@ struct SettingsView: View {
                         themeSettingsTab
                     case .ota:
                         otaSettingsTab
+                    case .about:
+                        aboutSettingsTab
                     }
                 }
             }
@@ -1040,6 +1044,206 @@ struct SettingsView: View {
                 await ota.checkForUpdates()
             }
         }
+    }
+
+    // MARK: - Tab 6: Sobre o Criador (@TSBP)
+
+    private var aboutSettingsTab: some View {
+        let theme = manager.settings.appTheme
+        let ota = manager.otaUpdater
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                // Creator Hero Card
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(theme.accent.opacity(0.16))
+                                .frame(width: 56, height: 56)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(theme.accent.opacity(0.45), lineWidth: 1.5)
+                                )
+                            Text("TSBP")
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .tracking(1.2)
+                                .foregroundStyle(theme.accent)
+                        }
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text("Thiago (@TSBP)")
+                                    .font(.headline)
+                                    .foregroundStyle(theme.primaryText)
+                                Text("v\(ota.currentVersion)")
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(theme.accent.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(theme.accent)
+                            }
+                            Text("Fotógrafo & Desenvolvedor • Criador do CanonDrop")
+                                .font(.caption)
+                                .foregroundStyle(theme.secondaryText)
+                        }
+                        Spacer()
+                    }
+
+                    Text("CanonDrop nasceu na prática de campo para conectar câmeras Canon EOS sem fio ao iPhone, iPad e Android — com Live View, cRAW com GPS no Adobe Lightroom Cloud e Google Drive.")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
+                        .lineSpacing(3)
+                }
+                .padding(16)
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.border, lineWidth: 1))
+
+                // Sites & Portfólio
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("SITES & PORTFÓLIO")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .tracking(1.8)
+                        .foregroundStyle(theme.secondaryText)
+                        .padding(.horizontal, 4)
+
+                    VStack(spacing: 8) {
+                        aboutLinkRow(
+                            icon: "book.pages.fill",
+                            tint: theme.accent,
+                            title: "Photo Blog",
+                            subtitle: "photo-blog.tsbp.cloud",
+                            urlString: "https://photo-blog.tsbp.cloud",
+                            theme: theme
+                        )
+                        aboutLinkRow(
+                            icon: "camera.aperture",
+                            tint: .cyan,
+                            title: "Lens",
+                            subtitle: "lens.tsbp.cloud",
+                            urlString: "https://lens.tsbp.cloud",
+                            theme: theme
+                        )
+                        aboutLinkRow(
+                            icon: "chevron.left.forwardslash.chevron.right",
+                            tint: .green,
+                            title: "Dev",
+                            subtitle: "dev.tsbp.cloud",
+                            urlString: "https://dev.tsbp.cloud",
+                            theme: theme
+                        )
+                    }
+                }
+
+                // Redes & Código
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("REDES & CÓDIGO")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .tracking(1.8)
+                        .foregroundStyle(theme.secondaryText)
+                        .padding(.horizontal, 4)
+
+                    VStack(spacing: 8) {
+                        aboutLinkRow(
+                            icon: "terminal.fill",
+                            tint: theme.primaryText,
+                            title: "GitHub",
+                            subtitle: "github.com/garfnadeck",
+                            urlString: "https://github.com/garfnadeck",
+                            theme: theme
+                        )
+                        aboutLinkRow(
+                            icon: "camera.filters",
+                            tint: .pink,
+                            title: "Instagram — Fotografia",
+                            subtitle: "@tsbp.raw",
+                            urlString: "https://www.instagram.com/tsbp.raw",
+                            theme: theme
+                        )
+                        aboutLinkRow(
+                            icon: "at",
+                            tint: .orange,
+                            title: "Instagram — Pessoal",
+                            subtitle: "@garfnadeck",
+                            urlString: "https://www.instagram.com/garfnadeck",
+                            theme: theme
+                        )
+                        aboutLinkRow(
+                            icon: "briefcase.fill",
+                            tint: .blue,
+                            title: "LinkedIn",
+                            subtitle: "linkedin.com/in/tsbp",
+                            urlString: "https://www.linkedin.com/in/tsbp",
+                            theme: theme
+                        )
+                    }
+                }
+
+                // Projeto Open Source
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("PROJETO")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .tracking(1.8)
+                        .foregroundStyle(theme.secondaryText)
+                        .padding(.horizontal, 4)
+
+                    aboutLinkRow(
+                        icon: "sparkles",
+                        tint: theme.accent,
+                        title: "CanonDrop no GitHub",
+                        subtitle: "github.com/garfnadeck/canondrop",
+                        urlString: "https://github.com/garfnadeck/canondrop",
+                        theme: theme
+                    )
+                }
+            }
+            .padding(16)
+        }
+        .background(theme.background)
+    }
+
+    private func aboutLinkRow(
+        icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String,
+        urlString: String,
+        theme: AppTheme
+    ) -> some View {
+        Button {
+            if let url = URL(string: urlString) {
+                openURL(url)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(theme.primaryText)
+                    Text(subtitle)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(theme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private func showCopied(_ value: String) {
