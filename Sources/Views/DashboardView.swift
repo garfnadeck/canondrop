@@ -202,36 +202,63 @@ struct DashboardView: View {
                     .padding(10)
                     .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                 } else {
-                    Button {
-                        manager.networkMonitor.refreshInterfaces()
-                        Task {
-                            if manager.settings.ccapiCameraIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HStack(spacing: 8) {
+                        Button {
+                            manager.networkMonitor.refreshInterfaces()
+                            Task {
+                                if manager.settings.ccapiCameraIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    await manager.ccapi.autoDiscoverAndConnect(
+                                        knownPeerIPs: manager.connectedClientIPs,
+                                        wifiIP: manager.networkMonitor.wifiIP,
+                                        autoStartLiveView: false
+                                    )
+                                } else {
+                                    await manager.ccapi.connect(
+                                        autoStartLiveView: false,
+                                        knownPeerIPs: manager.connectedClientIPs,
+                                        wifiIP: manager.networkMonitor.wifiIP
+                                    )
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if manager.ccapi.isConnecting || manager.ccapi.isScanning {
+                                    ProgressView()
+                                        .tint(.white)
+                                    Text(manager.ccapi.isScanning ? "Buscando câmera..." : "Conectando...")
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                    Text("Conectar Auto-Sync")
+                                }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(manager.ccapi.isConnecting || manager.ccapi.isScanning)
+
+                        Button {
+                            manager.networkMonitor.refreshInterfaces()
+                            Task {
                                 await manager.ccapi.autoDiscoverAndConnect(
                                     knownPeerIPs: manager.connectedClientIPs,
                                     wifiIP: manager.networkMonitor.wifiIP,
                                     autoStartLiveView: false
                                 )
-                            } else {
-                                await manager.ccapi.connect(autoStartLiveView: false)
                             }
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if manager.ccapi.isConnecting || manager.ccapi.isScanning {
-                                ProgressView()
-                                    .tint(.white)
-                                Text("Conectando na câmera Canon...")
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                                Text("Conectar Auto-Sync (Sem Live View)")
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "magnifyingglass")
+                                Text("Buscar IP")
                             }
+                            .font(.caption.weight(.semibold))
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 4)
                         }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .buttonStyle(.bordered)
+                        .disabled(manager.ccapi.isConnecting || manager.ccapi.isScanning)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(manager.ccapi.isConnecting || manager.ccapi.isScanning)
                 }
             } else {
                 HStack(spacing: 10) {
@@ -253,10 +280,20 @@ struct DashboardView: View {
             }
 
             if let ccapiErr = manager.ccapi.connectionError, !manager.ccapi.isConnected {
-                Text(ccapiErr)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(ccapiErr)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if ccapiErr.contains("Rede Local") {
+                        Button("Abrir Ajustes do iPhone") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .font(.caption2.weight(.semibold))
+                    }
+                }
             }
 
             // Background Keep-Alive Status Banner

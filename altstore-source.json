@@ -18,6 +18,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.4.3",
+          "buildVersion": "22",
+          "date": "2026-12-08T23:16:00-03:00",
+          "localizedDescription": "• Busca automática de novo IP CCAPI quando o IP salvo não responde (iOS + Android): se o roteador mudar o IP DHCP da câmera (ex.: .2 → .9), tocar em Conectar encontra e salva o novo IP automaticamente\n• iOS: novo botão \"Buscar IP\" no Receptor, varredura priorizando a sub-rede Wi-Fi atual (.1 a .30) antes dos IPs de AP, suporte corrigido ao Acesso Pessoal (172.20.10.x) e diagnóstico claro de permissão de Rede Local com atalho direto para os Ajustes do iPhone\n• iOS: delegate CCAPI aprimorado para não interferir no desafio HTTP 401 Digest da câmera",
+          "downloadURL": "https://github.com/garfnadeck/canondrop/releases/download/v1.4.3/CanonDrop-v1.4.3-iOS.ipa",
+          "size": 2595576,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.2",
           "buildVersion": "21",
           "date": "2026-12-08T23:05:00-03:00",

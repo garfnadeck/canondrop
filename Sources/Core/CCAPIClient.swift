@@ -192,7 +192,8 @@ final class CCAPIClient {
         return cleaned
     }
 
-    private func rebuildSession() {
+    private func rebuildSession(allowCellular: Bool = false) {
+        session?.invalidateAndCancel()
         let delegate = CCAPISessionDelegate()
         self.sessionDelegate = delegate
 
@@ -200,9 +201,9 @@ final class CCAPIClient {
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 15
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        // Force local Wi-Fi / Hotspot routing so iOS never routes 192.168.x.x over 5G
-        // when connected to the camera's own no-internet Wi-Fi Access Point!
-        config.allowsCellularAccess = false
+        // Force local Wi-Fi routing on en0 so iOS doesn't divert 192.168.x.x to 5G on no-internet Camera APs,
+        // while keeping cellular allowed for iPhone Personal Hotspot (172.20.10.x / bridge100).
+        config.allowsCellularAccess = allowCellular
         // Single persistent HTTP/1.1 Keep-Alive TLS connection prevents extra TLS handshakes
         // and prevents out-of-order HTTP Digest `nc` counters on Canon R5 Mark II!
         config.httpMaximumConnectionsPerHost = 1
@@ -274,52 +275,56 @@ final class CCAPIClient {
         guard !isScanning && !isConnecting else { return }
         isScanning = true
         connectionError = nil
-        defer { isScanning = false }
 
         var candidates: [(ip: String, port: Int, https: Bool)] = []
 
-        // 1. Canon Camera Access Point default IPs FIRST (instant hit when on camera's own Wi-Fi!)
-        for apIP in ["192.168.1.2", "192.168.1.1", "192.168.0.1", "192.168.0.2"] {
-            candidates.append((apIP, 443, true))
-            candidates.append((apIP, 8080, false))
-        }
-
-        // 2. Saved IP
+        // 1. Saved IP & previously connected FTP peers FIRST
         let savedIP = Self.sanitizeHostInput(settings.ccapiCameraIP)
         if !savedIP.isEmpty {
             candidates.append((savedIP, settings.ccapiPort, settings.ccapiUseHTTPS))
-            candidates.append((savedIP, 443, true))
             candidates.append((savedIP, 8080, false))
+            candidates.append((savedIP, 443, true))
         }
-
-        // 3. Previously connected FTP camera IPs
         for ip in knownPeerIPs where !ip.isEmpty && ip != "unknown" {
-            candidates.append((ip, 443, true))
             candidates.append((ip, 8080, false))
+            candidates.append((ip, 443, true))
         }
 
-        // 4. Local Wi-Fi subnet quick scan (BOTH HTTPS 443 and HTTP 8080!)
-        // Put .1 and .2 of current Wi-Fi subnet at high priority before full /24 scan
+        // 2. Current Wi-Fi subnet priority hosts (.1 ... .30) FIRST — instant hit on home/studio routers!
         if let wifiIP {
             let parts = wifiIP.split(separator: ".")
             if parts.count == 4, let myHost = Int(parts[3]) {
                 let prefix = "\(parts[0]).\(parts[1]).\(parts[2])"
-                for priorityHost in [1, 2, 3, 10] where priorityHost != myHost {
-                    candidates.append(("\(prefix).\(priorityHost)", 443, true))
-                    candidates.append(("\(prefix).\(priorityHost)", 8080, false))
-                }
-                for host in 1...254 where host != myHost {
-                    candidates.append(("\(prefix).\(host)", 443, true))
+                for host in 1...30 where host != myHost {
                     candidates.append(("\(prefix).\(host)", 8080, false))
+                    candidates.append(("\(prefix).\(host)", 443, true))
                 }
             }
         }
 
-        // 5. iPhone Personal Hotspot client IPs (172.20.10.2 ... 172.20.10.14)
+        // 3. Canon Camera Access Point default IPs (when connected to camera's own Wi-Fi)
+        for apIP in ["192.168.1.2", "192.168.1.1", "192.168.0.1", "192.168.0.2"] {
+            candidates.append((apIP, 8080, false))
+            candidates.append((apIP, 443, true))
+        }
+
+        // 4. iPhone Personal Hotspot client IPs (172.20.10.2 ... 172.20.10.14)
         for lastOctet in 2...14 {
             let ip = "172.20.10.\(lastOctet)"
-            candidates.append((ip, 443, true))
             candidates.append((ip, 8080, false))
+            candidates.append((ip, 443, true))
+        }
+
+        // 5. Remaining local Wi-Fi /24 hosts (.31 ... .254)
+        if let wifiIP {
+            let parts = wifiIP.split(separator: ".")
+            if parts.count == 4, let myHost = Int(parts[3]) {
+                let prefix = "\(parts[0]).\(parts[1]).\(parts[2])"
+                for host in 31...254 where host != myHost {
+                    candidates.append(("\(prefix).\(host)", 8080, false))
+                    candidates.append(("\(prefix).\(host)", 443, true))
+                }
+            }
         }
 
         var seen = Set<String>()
@@ -331,79 +336,117 @@ final class CCAPIClient {
         onLog?("CCAPI: procurando câmera Canon (Wi-Fi atual: \(wifiIP ?? "nenhum"))...")
 
         let probeDelegate = CCAPISessionDelegate()
-        let probeConfig = URLSessionConfiguration.ephemeral
-        probeConfig.timeoutIntervalForRequest = 1.2
-        probeConfig.timeoutIntervalForResource = 1.5
-        probeConfig.allowsCellularAccess = false
-        let probeSession = URLSession(configuration: probeConfig, delegate: probeDelegate, delegateQueue: nil)
-        defer { probeSession.invalidateAndCancel() }
+        let wifiProbeConfig = URLSessionConfiguration.ephemeral
+        wifiProbeConfig.timeoutIntervalForRequest = 1.5
+        wifiProbeConfig.timeoutIntervalForResource = 2.0
+        wifiProbeConfig.allowsCellularAccess = (wifiIP == nil)
+        let wifiProbeSession = URLSession(configuration: wifiProbeConfig, delegate: probeDelegate, delegateQueue: nil)
+
+        let hotspotProbeConfig = URLSessionConfiguration.ephemeral
+        hotspotProbeConfig.timeoutIntervalForRequest = 1.5
+        hotspotProbeConfig.timeoutIntervalForResource = 2.0
+        hotspotProbeConfig.allowsCellularAccess = true
+        let hotspotProbeSession = URLSession(configuration: hotspotProbeConfig, delegate: probeDelegate, delegateQueue: nil)
+
+        defer {
+            wifiProbeSession.invalidateAndCancel()
+            hotspotProbeSession.invalidateAndCancel()
+        }
 
         var found: (ip: String, port: Int, https: Bool)?
+        var sawLocalNetworkDenied = false
         var startIndex = 0
-        let batchSize = 40
+        let batchSize = 36
 
         while startIndex < uniqueCandidates.count && found == nil {
             let endIndex = min(startIndex + batchSize, uniqueCandidates.count)
             let batch = Array(uniqueCandidates[startIndex..<endIndex])
             startIndex = endIndex
 
-            found = await withTaskGroup(of: (ip: String, port: Int, https: Bool)?.self) { group in
+            let batchOutcome = await withTaskGroup(of: (hit: (ip: String, port: Int, https: Bool)?, localNetDenied: Bool).self) { group in
                 for item in batch {
+                    let activeSession = item.ip.hasPrefix("172.20.10.") ? hotspotProbeSession : wifiProbeSession
                     group.addTask {
                         let scheme = item.https ? "https" : "http"
-                        guard let url = URL(string: "\(scheme)://\(item.ip):\(item.port)/ccapi") else { return nil }
+                        guard let url = URL(string: "\(scheme)://\(item.ip):\(item.port)/ccapi") else { return (nil, false) }
                         var req = URLRequest(url: url)
-                        req.timeoutInterval = 1.2
+                        req.timeoutInterval = 1.5
                         do {
-                            let (data, resp) = try await probeSession.data(for: req)
+                            let (data, resp) = try await activeSession.data(for: req)
                             if let http = resp as? HTTPURLResponse {
                                 if http.statusCode == 401,
                                    let www = http.value(forHTTPHeaderField: "WWW-Authenticate"),
-                                   www.contains("CameraControlApi") {
-                                    return item
+                                   www.localizedCaseInsensitiveContains("CameraControlApi") {
+                                    return (item, false)
                                 }
                                 if http.statusCode == 403,
                                    let body = String(data: data, encoding: .utf8),
-                                   body.contains("Not access") {
-                                    return item
+                                   body.localizedCaseInsensitiveContains("Not access") {
+                                    return (item, false)
                                 }
                                 if (200...299).contains(http.statusCode),
                                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                                    json.keys.contains(where: { $0.hasPrefix("ver") }) {
-                                    return item
+                                    return (item, false)
                                 }
                             }
-                        } catch {}
-                        return nil
+                        } catch {
+                            let nsErr = error as NSError
+                            let underlying = (nsErr.userInfo[NSUnderlyingErrorKey] as? NSError)
+                            let code = underlying?.code ?? nsErr.code
+                            let denied = (nsErr.code == NSURLErrorNotConnectedToInternet) || code == 65 || code == 1
+                            return (nil, denied)
+                        }
+                        return (nil, false)
                     }
                 }
+                var anyDenied = false
                 for await result in group {
-                    if let hit = result {
+                    if result.localNetDenied { anyDenied = true }
+                    if let hit = result.hit {
                         group.cancelAll()
-                        return hit
+                        return (Optional(hit), false)
                     }
                 }
-                return nil
+                return (nil, anyDenied)
             }
+            found = batchOutcome.0
+            if batchOutcome.1 { sawLocalNetworkDenied = true }
         }
+
+        isScanning = false
 
         if let hit = found {
             settings.ccapiCameraIP = hit.ip
             settings.ccapiPort = hit.port
             settings.ccapiUseHTTPS = hit.https
             onLog?("CCAPI: câmera encontrada em \(hit.https ? "https" : "http")://\(hit.ip):\(hit.port)")
-            await connect(autoStartLiveView: autoStartLiveView)
+            await connect(autoStartLiveView: autoStartLiveView, allowAutoScanFallback: false)
         } else {
-            connectionError = "Nenhuma câmera CCAPI encontrada. Ative 'Camera Control API' na câmera Canon e confira o IP exibido na tela."
-            onLog?("CCAPI: nenhuma câmera encontrada na varredura")
+            if sawLocalNetworkDenied && wifiIP != nil {
+                connectionError = "Nenhuma câmera encontrada na rede \(wifiIP!). Verifique em Ajustes do iPhone → CanonDrop → Rede Local (ativado) e confira o IP na tela da câmera."
+            } else {
+                connectionError = "Nenhuma câmera CCAPI encontrada (Wi-Fi: \(wifiIP ?? "desconectado")). Ative 'Camera Control API' na câmera Canon e confira o IP exibido na tela."
+            }
+            onLog?("CCAPI: nenhuma câmera encontrada na varredura (Wi-Fi: \(wifiIP ?? "nenhum"))")
         }
     }
 
-    func connect(autoStartLiveView: Bool = true, isReconnectAttempt: Bool = false) async {
+    func connect(
+        autoStartLiveView: Bool = true,
+        isReconnectAttempt: Bool = false,
+        knownPeerIPs: [String] = [],
+        wifiIP: String? = nil,
+        allowAutoScanFallback: Bool = true
+    ) async {
         let ip = Self.sanitizeHostInput(settings.ccapiCameraIP)
         settings.ccapiCameraIP = ip
         guard !ip.isEmpty else {
-            connectionError = "Informe o IP exibido na tela da câmera Canon ou toque em Auto-Detectar."
+            if allowAutoScanFallback && !isReconnectAttempt {
+                await autoDiscoverAndConnect(knownPeerIPs: knownPeerIPs, wifiIP: wifiIP, autoStartLiveView: autoStartLiveView)
+            } else {
+                connectionError = "Informe o IP exibido na tela da câmera Canon ou toque em Auto-Detectar."
+            }
             return
         }
 
@@ -412,8 +455,9 @@ final class CCAPIClient {
             reconnectTask?.cancel()
             reconnectTask = nil
         }
+        let allowCellular = ip.hasPrefix("172.20.10.") || (wifiIP == nil && !ip.hasPrefix("192.168.1."))
         disconnectInternal(keepReconnectingState: isReconnectAttempt)
-        rebuildSession()
+        rebuildSession(allowCellular: allowCellular)
         digestChallenge = nil
         isConnecting = !isReconnectAttempt
         if !isReconnectAttempt {
@@ -430,7 +474,9 @@ final class CCAPIClient {
             let data: Data
             let http: HTTPURLResponse
             do {
-                (data, http) = try await performRequest(URLRequest(url: rootURL))
+                var primaryReq = URLRequest(url: rootURL)
+                primaryReq.timeoutInterval = 3.0
+                (data, http) = try await performRequest(primaryReq)
             } catch {
                 // Automatic HTTPS:443 <-> HTTP:8080 fallback when camera toggles authenticated/anonymous CCAPI mode
                 let wasHTTPS = settings.ccapiUseHTTPS
@@ -439,12 +485,27 @@ final class CCAPIClient {
                 let altScheme = altHTTPS ? "https" : "http"
                 guard let altURL = URL(string: "\(altScheme)://\(ip):\(altPort)/ccapi") else { throw error }
                 onLog?("CCAPI: falha em \(baseURLString) (\(error.localizedDescription)), tentando \(altScheme)://\(ip):\(altPort)...")
-                var altReq = URLRequest(url: altURL)
-                altReq.timeoutInterval = 4
-                (data, http) = try await performRequest(altReq)
-                settings.ccapiPort = altPort
-                settings.ccapiUseHTTPS = altHTTPS
-                onLog?("CCAPI: câmera respondeu em \(altScheme)://\(ip):\(altPort) (salvo automaticamente)")
+                do {
+                    var altReq = URLRequest(url: altURL)
+                    altReq.timeoutInterval = 3.0
+                    (data, http) = try await performRequest(altReq)
+                    settings.ccapiPort = altPort
+                    settings.ccapiUseHTTPS = altHTTPS
+                    onLog?("CCAPI: câmera respondeu em \(altScheme)://\(ip):\(altPort) (salvo automaticamente)")
+                } catch let altError {
+                    // Saved IP unreachable (e.g. router changed camera DHCP IP) -> auto-scan subnet!
+                    if allowAutoScanFallback && !isReconnectAttempt {
+                        onLog?("CCAPI: IP salvo \(ip) não respondeu — buscando novo IP da câmera na rede...")
+                        isConnecting = false
+                        await autoDiscoverAndConnect(
+                            knownPeerIPs: knownPeerIPs,
+                            wifiIP: wifiIP,
+                            autoStartLiveView: autoStartLiveView
+                        )
+                        return
+                    }
+                    throw altError
+                }
             }
 
             if http.statusCode == 401 {
@@ -1486,9 +1547,15 @@ private final class CCAPISessionDelegate: NSObject, URLSessionDelegate {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+        let method = challenge.protectionSpace.authenticationMethod
+        if method == NSURLAuthenticationMethodServerTrust,
            let trust = challenge.protectionSpace.serverTrust {
             completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        // Let our custom RFC 2617 Digest/Basic handler in performRequest() handle HTTP 401 cleanly
+        if method == NSURLAuthenticationMethodHTTPDigest || method == NSURLAuthenticationMethodHTTPBasic {
+            completionHandler(.rejectProtectionSpace, nil)
             return
         }
         completionHandler(.performDefaultHandling, nil)

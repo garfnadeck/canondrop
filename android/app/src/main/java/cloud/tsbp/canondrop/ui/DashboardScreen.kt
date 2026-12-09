@@ -470,7 +470,11 @@ private fun ServerStatusCard(repository: TransferRepository, uiState: cloud.tsbp
                                         autoStartLiveView = false
                                     )
                                 } else {
-                                    repository.ccapi.connect(autoStartLiveView = false)
+                                    repository.ccapi.connect(
+                                        autoStartLiveView = false,
+                                        knownPeerIps = uiState.connectedClientIps,
+                                        wifiIp = uiState.network.wifiIp
+                                    )
                                 }
                             },
                             enabled = !ccapiState.isConnecting && !ccapiState.isScanning,

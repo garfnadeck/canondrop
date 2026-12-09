@@ -187,12 +187,22 @@ struct LiveViewScreen: View {
                     .font(.caption)
 
                     if let err = ccapi.connectionError {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text(err)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                            if err.contains("Rede Local") {
+                                Button("Abrir Ajustes do iPhone") {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                                        UIApplication.shared.open(url)
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                            }
                         }
                         .padding(10)
                         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
@@ -202,7 +212,14 @@ struct LiveViewScreen: View {
                         focusedField = false
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         applyPort()
-                        Task { await ccapi.connect(autoStartLiveView: true) }
+                        manager.networkMonitor.refreshInterfaces()
+                        Task {
+                            await ccapi.connect(
+                                autoStartLiveView: true,
+                                knownPeerIPs: manager.connectedClientIPs,
+                                wifiIP: manager.networkMonitor.wifiIP
+                            )
+                        }
                     } label: {
                         HStack {
                             if ccapi.isConnecting {
@@ -223,7 +240,14 @@ struct LiveViewScreen: View {
                         focusedField = false
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         applyPort()
-                        Task { await ccapi.connect(autoStartLiveView: false) }
+                        manager.networkMonitor.refreshInterfaces()
+                        Task {
+                            await ccapi.connect(
+                                autoStartLiveView: false,
+                                knownPeerIPs: manager.connectedClientIPs,
+                                wifiIP: manager.networkMonitor.wifiIP
+                            )
+                        }
                     } label: {
                         HStack {
                             Image(systemName: "arrow.triangle.2.circlepath")

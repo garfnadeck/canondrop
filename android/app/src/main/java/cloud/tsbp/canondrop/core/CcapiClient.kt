@@ -291,16 +291,16 @@ class CcapiClient(
                     candidates.add(Triple(ip, 443, true))
                     candidates.add(Triple(ip, 8080, false))
                 }
-                // 2. Priority hosts on current Wi-Fi subnet (.1..20)
+                // 2. Priority hosts on current Wi-Fi subnet (.1..30)
                 if (!wifiIp.isNullOrBlank()) {
                     val parts = wifiIp.split(".")
                     if (parts.size == 4) {
                         val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
                         val myHost = parts[3].toIntOrNull()
-                        for (ph in listOf(2, 1, 3, 4, 5, 10, 11, 12, 20)) {
+                        for (ph in 1..30) {
                             if (ph != myHost) {
-                                candidates.add(Triple("$prefix.$ph", 443, true))
                                 candidates.add(Triple("$prefix.$ph", 8080, false))
+                                candidates.add(Triple("$prefix.$ph", 443, true))
                             }
                         }
                     }
@@ -386,14 +386,33 @@ class CcapiClient(
         }.getOrNull()
     }
 
-    fun connect(autoStartLiveView: Boolean = true) {
+    fun connect(
+        autoStartLiveView: Boolean = true,
+        knownPeerIps: List<String> = emptyList(),
+        wifiIp: String? = null,
+        allowAutoScanFallback: Boolean = true
+    ) {
         userRequestedDisconnect = false
         reconnectJob?.cancel()
         reconnectJob = null
-        scope.launch { connectInternal(autoStartLiveView, isReconnectAttempt = false) }
+        scope.launch {
+            connectInternal(
+                autoStartLiveView = autoStartLiveView,
+                isReconnectAttempt = false,
+                knownPeerIps = knownPeerIps,
+                wifiIp = wifiIp,
+                allowAutoScanFallback = allowAutoScanFallback
+            )
+        }
     }
 
-    private suspend fun connectInternal(autoStartLiveView: Boolean, isReconnectAttempt: Boolean = false) {
+    private suspend fun connectInternal(
+        autoStartLiveView: Boolean,
+        isReconnectAttempt: Boolean = false,
+        knownPeerIps: List<String> = emptyList(),
+        wifiIp: String? = null,
+        allowAutoScanFallback: Boolean = false
+    ) {
         val ip = sanitizeHost(settings.current.ccapiCameraIp)
         settings.update { it.copy(ccapiCameraIp = ip) }
         if (ip.isBlank()) {
@@ -416,7 +435,7 @@ class CcapiClient(
         runCatching {
             var res: HttpResult
             try {
-                res = executeAuthenticated("${baseUrl()}/ccapi", "GET", null, 5000)
+                res = executeAuthenticated("${baseUrl()}/ccapi", "GET", null, 3000)
             } catch (primaryErr: Exception) {
                 // Automatic HTTPS:443 <-> HTTP:8080 fallback when camera switches between authenticated & anonymous mode
                 val wasHttps = settings.current.ccapiUseHttps
@@ -424,9 +443,19 @@ class CcapiClient(
                 val altHttps = !wasHttps
                 val altScheme = if (altHttps) "https" else "http"
                 onLog("CCAPI: falha em ${baseUrl()} (${primaryErr.message}), tentando $altScheme://$ip:$altPort...")
-                res = executeAuthenticated("$altScheme://$ip:$altPort/ccapi", "GET", null, 4000)
-                settings.update { it.copy(ccapiPort = altPort, ccapiUseHttps = altHttps) }
-                onLog("CCAPI: câmera respondeu em $altScheme://$ip:$altPort (salvo automaticamente)")
+                try {
+                    res = executeAuthenticated("$altScheme://$ip:$altPort/ccapi", "GET", null, 3000)
+                    settings.update { it.copy(ccapiPort = altPort, ccapiUseHttps = altHttps) }
+                    onLog("CCAPI: câmera respondeu em $altScheme://$ip:$altPort (salvo automaticamente)")
+                } catch (altErr: Exception) {
+                    if (allowAutoScanFallback && !isReconnectAttempt && !wifiIp.isNullOrBlank()) {
+                        onLog("CCAPI: IP salvo $ip não respondeu — buscando novo IP na rede...")
+                        _state.update { it.copy(isConnecting = false) }
+                        autoDiscoverAndConnect(knownPeerIps = knownPeerIps, wifiIp = wifiIp, autoStartLiveView = autoStartLiveView)
+                        return
+                    }
+                    throw altErr
+                }
             }
             if (res.code == 401) {
                 throw IllegalStateException("Usuário ou senha recusados pela câmera (HTTP 401). Confira maiúsculas/minúsculas ou desative a autenticação no CCAPI da câmera (modo anônimo).")
